@@ -1,0 +1,40 @@
+services:
+  enivaran:
+    build: .
+    container_name: enivaran-app
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_APP=flask_app.py
+      - FLASK_ENV=production
+      - PYTHONUNBUFFERED=1
+    env_file:
+      - .env
+    volumes:
+      # Persistent storage for SQLite databases
+      - ./enivaran.db:/app/enivaran.db
+      - ./users.db:/app/users.db
+      - ./complaints.db:/app/complaints.db
+      - ./pothole_data.db:/app/pothole_data.db
+
+      # Persistent storage for uploaded files
+      - ./uploads:/app/uploads
+      - ./video_uploads:/app/video_uploads
+      - ./processed_videos:/app/processed_videos
+
+      # Logs
+      - ./enivaran.log:/app/enivaran.log
+      - ./pothole_detector.log:/app/pothole_detector.log
+    restart: unless-stopped
+    networks:
+      - enivaran-network
+
+networks:
+  enivaran-network:
+    driver: bridge
+
+volumes:
+  enivaran_data:
+  uploads_data:
+  videos_data:
+  processed_data:
