@@ -12,6 +12,10 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
     * Image evidence
     * Real-time status tracking
     * Two-way communication with administrators
+    * **Speech-to-Text Integration:** 
+        * Seamless voice input for complaint descriptions using the Web Speech API.
+        * **Multi-language Support:** Automatically translates spoken Hindi (and other Indic languages) to English using **Argos Translate** (offline) with Gemini AI as a robust fallback.
+
 
 *   **Complaint Management:**
     *   **Public View (`/complaints`):** View all non-duplicate complaints, sortable by time or upvotes. Includes basic search by ID. Users can upvote complaints.
@@ -82,6 +86,8 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
   - **Client-Side Interactivity:** React.js (via CDN with in-browser Babel) for dynamic components.
 * **UI Framework:** Bootstrap 5 for responsive layout and styling.
 * **Styling:** Custom CSS + Bootstrap Icons + AOS (Animate On Scroll).
+* **Speech Recognition:** Web Speech API for real-time voice input.
+
 
 ### Backend Systems
 * **Core Framework:** Python 3.11+ with Flask.
@@ -96,6 +102,9 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
 ### Artificial Intelligence & Machine Learning
 * **Generative AI:**
   - **Google Gemini 2.0 Flash:** Powered by `google-genai` SDK for the AI Chatbot (J.A.R.V.I.S) and Case Summarizer.
+* **Translation Engine:**
+  - **Argos Translate:** Offline, privacy-first translation for multi-lingual support.
+  - **Gemini AI Fallback:** Ensuring reliability when offline models are unavailable.
 * **Computer Vision (Pothole Detection):**
   - **YOLOv8 (Ultralytics):** State-of-the-art object detection.
   - **ONNX Runtime:** Optimized model inference (`pothole_detector_v1.onnx`).
@@ -208,6 +217,11 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
 5.  **Install Dependencies:**
     ```bash
     pip install -r requirements.txt
+    ```
+
+    *   **Install Translation Packs:**
+    ```bash
+    python install_translation_packs.py
     ```
 
 6.  **Initialize the Application:**
