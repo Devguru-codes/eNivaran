@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <title>My Complaints - eNivaran</title>
@@ -14,28 +15,10 @@
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-database-compat.js"></script>
 </head>
+
 <body>
     <div id="user-data" data-user-id="{{ session.user_id }}" style="display: none;"></div>
-    <nav class="navbar navbar-expand-lg navbar-light sticky-top bg-light shadow-sm">
-        <div class="container">
-            <a class="navbar-brand" href="/">
-                <i class="bi bi-person-check me-2" style="color: #6f42c1;"></i> eNivaran
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
-                <ul class="navbar-nav">
-                    <li class="nav-item"><a class="nav-link" href="/">Home</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/complaints">Complaints</a></li>
-                    <li class="nav-item"><a class="nav-link active" href="/my_complaints">My Complaints</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/tools">Tools</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/leaderboard">Leaderboard</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/logout">Logout</a></li>
-                </ul>
-            </div>
-        </div>
-    </nav>
+    {% include 'components/navbar.html' %}
 
     <div class="container py-5">
         <div class="card shadow-sm border-0" data-aos="fade-up">
@@ -45,11 +28,11 @@
                 </h2>
 
                 {% with messages = get_flashed_messages(with_categories=true) %}
-                    {% if messages %}
-                        {% for category, message in messages %}
-                            <div class="alert alert-{{ 'danger' if category == 'error' else category }}">{{ message }}</div>
-                        {% endfor %}
-                    {% endif %}
+                {% if messages %}
+                {% for category, message in messages %}
+                <div class="alert alert-{{ 'danger' if category == 'error' else category }}">{{ message }}</div>
+                {% endfor %}
+                {% endif %}
                 {% endwith %}
 
                 {% if complaints %}
@@ -68,55 +51,56 @@
                             </tr>
                         </thead>
                         <tbody>
-                        {% for complaint in complaints if complaint %}
+                            {% for complaint in complaints if complaint %}
                             <tr data-aos="fade-up" data-aos-delay="{{ loop.index * 50 }}">
                                 <td>
                                     <strong>#{{ complaint.id }}</strong>
                                     {% if complaint.is_duplicate %}
-                                        <div class="small text-danger mt-1" title="This complaint was marked as a duplicate.">
-                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                                            Duplicate of #{{ complaint.original_report_id }}
-                                        </div>
+                                    <div class="small text-danger mt-1"
+                                        title="This complaint was marked as a duplicate.">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                        Duplicate of #{{ complaint.original_report_id }}
+                                    </div>
                                     {% endif %}
                                 </td>
                                 <td>
                                     <p class="small mb-1">{{ complaint.text }}</p>
                                     {% if complaint.annotated_image %}
-                                        <div class="mt-2">
-                                            <img src="data:image/jpeg;base64,{{ complaint.annotated_image }}"
-                                                 class="img-thumbnail border-warning"
-                                                 style="max-width: 80px; cursor: pointer;"
-                                                 data-bs-toggle="modal"
-                                                 data-bs-target="#annotatedModal{{ complaint.id }}"
-                                                 alt="AI Annotated complaint evidence">
-                                        </div>
+                                    <div class="mt-2">
+                                        <img src="data:image/jpeg;base64,{{ complaint.annotated_image }}"
+                                            class="img-thumbnail border-warning"
+                                            style="max-width: 80px; cursor: pointer;" data-bs-toggle="modal"
+                                            data-bs-target="#annotatedModal{{ complaint.id }}"
+                                            alt="AI Annotated complaint evidence">
+                                    </div>
                                     {% endif %}
                                 </td>
                                 <td>
                                     {% set priority_value = complaint.priority or 'Medium' %}
-                                    {% set priority_class = 'bg-danger' if priority_value == 'High' else 'bg-warning text-dark' if priority_value == 'Medium' else 'bg-success' %}
+                                    {% set priority_class = 'bg-danger' if priority_value == 'High' else 'bg-warning
+                                    text-dark' if priority_value == 'Medium' else 'bg-success' %}
                                     <span class="badge small {{ priority_class }}">
                                         {{ priority_value }}
                                     </span>
                                 </td>
                                 <td class="small text-nowrap">
                                     {% if complaint.submitted_at %}
-                                        {{ complaint.submitted_at.strftime('%b %d, %Y, %I:%M %p') }}
+                                    {{ complaint.submitted_at.strftime('%b %d, %Y, %I:%M %p') }}
                                     {% else %}
-                                        <span class="text-muted">Date not available</span>
+                                    <span class="text-muted">Date not available</span>
                                     {% endif %}
                                 </td>
                                 <td>
                                     {% if complaint.status == 'Submitted' %}
-                                        <span class="badge bg-warning text-dark">{{ complaint.status }}</span>
+                                    <span class="badge bg-warning text-dark">{{ complaint.status }}</span>
                                     {% elif complaint.status == 'Approved' %}
-                                        <span class="badge bg-success">{{ complaint.status }}</span>
+                                    <span class="badge bg-success">{{ complaint.status }}</span>
                                     {% elif complaint.status == 'Rejected' %}
-                                        <span class="badge bg-danger">{{ complaint.status }}</span>
+                                    <span class="badge bg-danger">{{ complaint.status }}</span>
                                     {% elif complaint.status == 'On Hold' %}
-                                        <span class="badge bg-info text-dark">{{ complaint.status }}</span>
+                                    <span class="badge bg-info text-dark">{{ complaint.status }}</span>
                                     {% else %}
-                                        <span class="badge bg-secondary">{{ complaint.status }}</span>
+                                    <span class="badge bg-secondary">{{ complaint.status }}</span>
                                     {% endif %}
                                 </td>
                                 <td class="small"><em>{{ complaint.remarks }}</em></td>
@@ -128,8 +112,8 @@
                                     <!-- Chat button -->
                                     <div class="chat-btn-container d-inline-block me-2">
                                         <button class="btn btn-sm btn-outline-primary"
-                                                data-complaint-id="{{ complaint.id }}"
-                                                onclick="openChat(this.dataset.complaintId)">
+                                            data-complaint-id="{{ complaint.id }}"
+                                            onclick="openChat(this.dataset.complaintId)">
                                             <i class="bi bi-chat-dots me-1"></i>Chat
                                         </button>
                                         <span class="chat-notification-badge" id="chat-badge-{{ complaint.id }}"></span>
@@ -137,26 +121,27 @@
 
                                     <!-- Feedback button -->
                                     {% if complaint.status == 'Completed' or complaint.status == 'Approved' %}
-                                    <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#feedbackModal{{ complaint.id }}">
+                                    <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal"
+                                        data-bs-target="#feedbackModal{{ complaint.id }}">
                                         <i class="bi bi-star-fill me-1"></i>Feedback
                                     </button>
                                     {% endif %}
                                 </td>
                             </tr>
-                        {% endfor %}
+                            {% endfor %}
                         </tbody>
                     </table>
                 </div>
                 {% else %}
-                    <div class="text-center text-muted p-5">
-                        <i class="bi bi-inbox display-1 mb-3 d-block"></i>
-                        <h4>You haven't submitted any complaints yet.</h4>
-                        <p class="mt-3">
-                            <a href="/tools" class="btn btn-primary">
-                                <i class="bi bi-plus-lg me-1"></i>Submit a New Complaint
-                            </a>
-                        </p>
-                    </div>
+                <div class="text-center text-muted p-5">
+                    <i class="bi bi-inbox display-1 mb-3 d-block"></i>
+                    <h4>You haven't submitted any complaints yet.</h4>
+                    <p class="mt-3">
+                        <a href="/tools" class="btn btn-primary">
+                            <i class="bi bi-plus-lg me-1"></i>Submit a New Complaint
+                        </a>
+                    </p>
+                </div>
                 {% endif %}
             </div>
         </div>
@@ -164,85 +149,92 @@
 
     <!-- Modals -->
     {% for complaint in complaints if complaint %}
-        <!-- Feedback Modal -->
-        <div class="modal fade" id="feedbackModal{{ complaint.id }}" tabindex="-1">
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Submit Feedback for Complaint #{{ complaint.id }}</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-                    <div class="modal-body">
-                        <form id="feedbackForm{{ complaint.id }}" onsubmit="handleFeedbackSubmit(event, {{ complaint.id }})">
-                            <div class="mb-3">
-                                <label class="form-label fw-bold">Overall Experience</label>
-                                <div>
-                                    <div class="form-check form-check-inline">
-                                        <input class="form-check-input" type="radio" name="rating" id="ratingPositive{{ complaint.id }}" value="5" required>
-                                        <label class="form-check-label" for="ratingPositive{{ complaint.id }}">Positive</label>
-                                    </div>
-                                    <div class="form-check form-check-inline">
-                                        <input class="form-check-input" type="radio" name="rating" id="ratingNegative{{ complaint.id }}" value="1">
-                                        <label class="form-check-label" for="ratingNegative{{ complaint.id }}">Negative</label>
-                                    </div>
+    <!-- Feedback Modal -->
+    <div class="modal fade" id="feedbackModal{{ complaint.id }}" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Submit Feedback for Complaint #{{ complaint.id }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="feedbackForm{{ complaint.id }}" class="feedback-form"
+                        data-complaint-id="{{ complaint.id }}">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Overall Experience</label>
+                            <div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="rating"
+                                        id="ratingPositive{{ complaint.id }}" value="5" required>
+                                    <label class="form-check-label"
+                                        for="ratingPositive{{ complaint.id }}">Positive</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="rating"
+                                        id="ratingNegative{{ complaint.id }}" value="1">
+                                    <label class="form-check-label"
+                                        for="ratingNegative{{ complaint.id }}">Negative</label>
                                 </div>
                             </div>
-                            <div class="mb-3">
-                                <label for="comment{{ complaint.id }}" class="form-label fw-bold">Comment</label>
-                                <textarea class="form-control" name="comment" id="comment{{ complaint.id }}" rows="3" placeholder="Share your experience..."></textarea>
-                            </div>
-                            <div class="mb-3">
-                                <label for="feedback_image{{ complaint.id }}" class="form-label fw-bold">Upload Latest Image (Optional)</label>
-                                <input class="form-control" type="file" name="feedback_image" id="feedback_image{{ complaint.id }}" accept="image/*">
-                                <div class="form-text">Upload an image of the resolved issue if you wish.</div>
-                            </div>
-                            <div class="d-grid">
-                                <button type="submit" class="btn btn-primary">Submit Feedback</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <!-- Image Modal -->
-        <div class="modal fade" id="imageModal{{ complaint.id }}" tabindex="-1">
-            <div class="modal-dialog modal-lg modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Complaint #{{ complaint.id }} - Original Image</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-                    <div class="modal-body text-center">
-                        {% if complaint.image %}
-                            <img src="data:image/jpeg;base64,{{ complaint.image }}"
-                                 class="img-fluid"
-                                 alt="Full size original complaint evidence">
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
-        <!-- Annotated Image Modal -->
-        <div class="modal fade" id="annotatedModal{{ complaint.id }}" tabindex="-1">
-            <div class="modal-dialog modal-lg modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Complaint #{{ complaint.id }} - AI Annotated Image</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-                    <div class="modal-body text-center">
-                        <div class="alert alert-info mb-3">
-                            <small>This image shows AI-detected potholes marked with bounding boxes and confidence scores.</small>
                         </div>
-                        {% if complaint.annotated_image %}
-                            <img src="data:image/jpeg;base64,{{ complaint.annotated_image }}"
-                                 class="img-fluid"
-                                 alt="Full size AI annotated complaint evidence">
-                        {% endif %}
-                    </div>
+                        <div class="mb-3">
+                            <label for="comment{{ complaint.id }}" class="form-label fw-bold">Comment</label>
+                            <textarea class="form-control" name="comment" id="comment{{ complaint.id }}" rows="3"
+                                placeholder="Share your experience..."></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label for="feedback_image{{ complaint.id }}" class="form-label fw-bold">Upload Latest Image
+                                (Optional)</label>
+                            <input class="form-control" type="file" name="feedback_image"
+                                id="feedback_image{{ complaint.id }}" accept="image/*">
+                            <div class="form-text">Upload an image of the resolved issue if you wish.</div>
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary">Submit Feedback</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
+    </div>
+    <!-- Image Modal -->
+    <div class="modal fade" id="imageModal{{ complaint.id }}" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Complaint #{{ complaint.id }} - Original Image</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body text-center">
+                    {% if complaint.image %}
+                    <img src="data:image/jpeg;base64,{{ complaint.image }}" class="img-fluid"
+                        alt="Full size original complaint evidence">
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Annotated Image Modal -->
+    <div class="modal fade" id="annotatedModal{{ complaint.id }}" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Complaint #{{ complaint.id }} - AI Annotated Image</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <div class="alert alert-info mb-3">
+                        <small>This image shows AI-detected potholes marked with bounding boxes and confidence
+                            scores.</small>
+                    </div>
+                    {% if complaint.annotated_image %}
+                    <img src="data:image/jpeg;base64,{{ complaint.annotated_image }}" class="img-fluid"
+                        alt="Full size AI annotated complaint evidence">
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
     {% endfor %}
 
     <!-- Chat Modal -->
@@ -261,9 +253,8 @@
                 <div class="modal-body">
                     <div class="chat-messages" id="chatMessages"></div>
                     <div class="input-group mt-3">
-                        <input type="text" class="form-control" id="messageInput"
-                               placeholder="Type your message..."
-                               onkeypress="if(event.key === 'Enter') sendMessage()">
+                        <input type="text" class="form-control" id="messageInput" placeholder="Type your message..."
+                            onkeypress="if(event.key === 'Enter') sendMessage()">
                         <button class="btn btn-primary" onclick="sendMessage()">
                             <i class="bi bi-send"></i>
                         </button>
@@ -282,30 +273,37 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <script>
-        async function handleFeedbackSubmit(event, complaintId) {
-            event.preventDefault();
-            const form = document.getElementById(`feedbackForm${complaintId}`);
-            const formData = new FormData(form);
+        // Feedback form submission handler using event delegation
+        document.addEventListener('DOMContentLoaded', function () {
+            // Attach event listeners to all feedback forms
+            document.querySelectorAll('.feedback-form').forEach(function (form) {
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
 
-            try {
-                const response = await fetch(`/submit_feedback/${complaintId}`, {
-                    method: 'POST',
-                    body: formData
+                    const complaintId = this.dataset.complaintId;
+                    const formData = new FormData(this);
+
+                    try {
+                        const response = await fetch(`/submit_feedback/${complaintId}`, {
+                            method: 'POST',
+                            body: formData
+                        });
+
+                        const result = await response.json();
+                        if (response.ok) {
+                            alert(result.message || 'Feedback submitted successfully!');
+                            const modal = bootstrap.Modal.getInstance(document.getElementById(`feedbackModal${complaintId}`));
+                            modal.hide();
+                            window.location.reload();
+                        } else {
+                            throw new Error(result.error || 'An unknown error occurred.');
+                        }
+                    } catch (error) {
+                        alert(`Error: ${error.message}`);
+                    }
                 });
-
-                const result = await response.json();
-                if (response.ok) {
-                    alert(result.message || 'Feedback submitted successfully!');
-                    const modal = bootstrap.Modal.getInstance(document.getElementById(`feedbackModal${complaintId}`));
-                    modal.hide();
-                    window.location.reload();
-                } else {
-                    throw new Error(result.error || 'An unknown error occurred.');
-                }
-            } catch (error) {
-                alert(`Error: ${error.message}`);
-            }
-        }
+            });
+        });
     </script>
 
     <!-- AI Chatbot Start -->
@@ -323,7 +321,8 @@
         <div class="chatbot-messages" id="chatbot-messages"></div>
         <div class="chatbot-input">
             <input type="file" id="chatbot-file-input" style="display: none;" accept="image/*,application/pdf">
-            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i class="bi bi-paperclip"></i></button>
+            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i
+                    class="bi bi-paperclip"></i></button>
             <input type="text" id="chatbot-input-field" placeholder="Ask a question..." autocomplete="off">
             <button class="send-btn" id="chatbot-send-btn"><i class="bi bi-send"></i></button>
         </div>
@@ -560,8 +559,8 @@
                 const messages = snapshot.val();
                 if (messages) {
                     Object.values(messages)
-                          .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
-                          .forEach(addMessageToUI);
+                        .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
+                        .forEach(addMessageToUI);
                 } else {
                     messagesDiv.innerHTML = '<div class="text-center text-muted p-3">No messages yet.</div>';
                 }
@@ -591,17 +590,17 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 })
-                .then(response => response.json())
-                .then(result => {
-                    if (result.success) {
-                        document.getElementById('chatMessages').innerHTML = '<div class="text-center text-muted p-3">Chat history cleared.</div>';
-                    } else {
-                        alert('Failed to clear chat: ' + (result.error || 'Unknown error'));
-                    }
-                })
-                .catch(err => {
-                    alert('A network error occurred. Could not clear chat.');
-                });
+                    .then(response => response.json())
+                    .then(result => {
+                        if (result.success) {
+                            document.getElementById('chatMessages').innerHTML = '<div class="text-center text-muted p-3">Chat history cleared.</div>';
+                        } else {
+                            alert('Failed to clear chat: ' + (result.error || 'Unknown error'));
+                        }
+                    })
+                    .catch(err => {
+                        alert('A network error occurred. Could not clear chat.');
+                    });
             }
         }
 
@@ -625,20 +624,20 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text })
                 })
-                .then(response => {
-                    if (!response.ok) {
-                        console.error('Failed to send message to server.');
-                        const optimisticElem = document.querySelector(`.chat-message[data-timestamp="${optimisticMessage.timestamp}"]`);
-                        if (optimisticElem) {
-                            optimisticElem.style.opacity = '0.5';
-                            optimisticElem.title = 'Failed to send.';
+                    .then(response => {
+                        if (!response.ok) {
+                            console.error('Failed to send message to server.');
+                            const optimisticElem = document.querySelector(`.chat-message[data-timestamp="${optimisticMessage.timestamp}"]`);
+                            if (optimisticElem) {
+                                optimisticElem.style.opacity = '0.5';
+                                optimisticElem.title = 'Failed to send.';
+                            }
                         }
-                    }
-                    return response.json();
-                })
-                .catch(err => {
-                    console.error('Network error sending message:', err);
-                });
+                        return response.json();
+                    })
+                    .catch(err => {
+                        console.error('Network error sending message:', err);
+                    });
             }
         }
 
@@ -705,4 +704,5 @@
         });
     </script>
 </body>
+
 </html>

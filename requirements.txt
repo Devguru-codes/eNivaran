@@ -6,11 +6,25 @@ Werkzeug>=2.3.0
 python-dotenv>=0.19.0
 SQLAlchemy>=2.0.0
 python-dateutil>=2.8.2
-google-generativeai>=0.4.0
+google-genai>=0.2.0  # Kept as fallback
+
+# Translation (Primary: Argos Translate - offline, open-source)
+argostranslate>=1.9.0
+langdetect>=1.0.9  # For language detection
+
+# Email support
+Flask-Mail>=0.9.1
+itsdangerous>=2.1.0
+
+# Internationalization
+Flask-Babel>=3.1.0
+
+# Map visualization
+folium>=0.14.0
 
 # Image processing
 opencv-python>=4.7.0
-numpy>=1.26.4
+numpy<2.0.0  # Downgraded for compatibility with argostranslate/onnxruntime
 Pillow>=9.4.0
 
 # Data visualization
@@ -19,7 +33,7 @@ matplotlib>=3.7.1
 # Machine Learning
 torch>=2.0.0
 torchvision>=0.15.0
-ultralytics>=8.0.0  # For YOLO v8 implementation
+ultralytics>=8.0.0  # For YOLO v11 implementation
 
 # ONNX runtime and conversion
 onnxruntime==1.18.0  # Latest stable version for improved performance

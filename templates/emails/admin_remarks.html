@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: #f9f9f9;
+            border-radius: 8px;
+            padding: 30px;
+            border: 1px solid #ddd;
+        }
+
+        .header {
+            background-color: #FF9800;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px 8px 0 0;
+            margin: -30px -30px 20px -30px;
+        }
+
+        .complaint-details {
+            background-color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #FF9800;
+        }
+
+        .remarks-box {
+            background-color: #fff3cd;
+            border: 1px solid #ffc107;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+
+        .button {
+            display: inline-block;
+            padding: 12px 30px;
+            background-color: #FF9800;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+
+        .button:hover {
+            background-color: #e68900;
+        }
+
+        .footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            font-size: 12px;
+            color: #666;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>New Admin Remarks</h1>
+        </div>
+
+        <p>Hello {{ username }},</p>
+
+        <p>An administrator has added remarks to your complaint:</p>
+
+        <div class="complaint-details">
+            <p><strong>Complaint ID:</strong> #{{ complaint_id }}</p>
+            <p><strong>Issue Type:</strong> {{ issue_type }}</p>
+            <p><strong>Location:</strong> {{ location }}</p>
+        </div>
+
+        <div class="remarks-box">
+            <p><strong>Admin Remarks:</strong></p>
+            <p>{{ remarks }}</p>
+        </div>
+
+        <p style="text-align: center;">
+            <a href="{{ complaint_url }}" class="button">View Complaint Details</a>
+        </p>
+
+        <p>Thank you for your patience as we work to resolve your issue.</p>
+
+        <div class="footer">
+            <p>This is an automated message from eNivaran. Please do not reply to this email.</p>
+            <p>&copy; 2026 eNivaran - Civic Issue Management Platform</p>
+        </div>
+    </div>
+</body>
+
+</html>

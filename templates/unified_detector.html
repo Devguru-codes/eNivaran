@@ -1,38 +1,137 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Unified Pothole Detector</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
-        body { font-family: Arial, sans-serif; background-color: #f4f4f9; color: #333; }
-        .container { max-width: 1200px; margin: 40px auto; padding: 20px; background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-        h1 { color: #444; text-align: center; }
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f9;
+            color: #333;
+        }
+
+        .detector-container {
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            margin-top: 100px;
+            /* Adjust for fixed navbar */
+        }
+
+        h1 {
+            color: #444;
+            text-align: center;
+        }
+
         .detector-section {
             margin-top: 40px;
             padding: 20px;
             border: 1px solid #ddd;
             border-radius: 8px;
         }
-        form { display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px; }
-        input[type="text"] { padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; }
-        button { padding: 12px 20px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; transition: background-color 0.3s; }
-        button:hover { background-color: #0056b3; }
-        #results-container { margin-top: 30px; text-align: center; }
-        .image-display { display: flex; justify-content: space-around; gap: 20px; margin-top: 20px; }
-        .image-container { width: 48%; border: 1px solid #ddd; padding: 10px; border-radius: 4px; background: #fafafa; }
-        .image-container h4 { margin-top: 0; color: #555; }
-        .image-container img { width: 100%; height: auto; border-radius: 4px; }
-        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        .error-message { color: #d9534f; font-weight: bold; }
-        .no-results { color: #888; }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        input[type="text"] {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        button {
+            padding: 12px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        #results-container {
+            margin-top: 30px;
+            text-align: center;
+        }
+
+        .image-display {
+            display: flex;
+            justify-content: space-around;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .image-container {
+            width: 48%;
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 4px;
+            background: #fafafa;
+        }
+
+        .image-container h4 {
+            margin-top: 0;
+            color: #555;
+        }
+
+        .image-container img {
+            width: 100%;
+            height: auto;
+            border-radius: 4px;
+        }
+
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .error-message {
+            color: #d9534f;
+            font-weight: bold;
+        }
+
+        .no-results {
+            color: #888;
+        }
     </style>
 </head>
+
 <body>
-    <div class="container">
-        <a href="{{ url_for('admin_dashboard') }}">&larr; Back to Admin Dashboard</a>
+    {% include 'components/navbar.html' %}
+    <div class="detector-container">
         <h1>Unified Pothole Detector</h1>
 
         <!-- Section 1: Street View Detector -->
@@ -40,7 +139,8 @@
             <h2>Street View Pothole Detector</h2>
             <p>Enter a street address to find and detect potholes using KartaView imagery.</p>
             <form id="street-view-form">
-                <input type="text" id="address" name="address" placeholder="e.g., MG Road, Bangalore" required style="width: 70%; padding: 8px;">
+                <input type="text" id="address" name="address" placeholder="e.g., MG Road, Bangalore" required
+                    style="width: 70%; padding: 8px;">
                 <button type="submit" style="padding: 8px;">Detect from Street View</button>
             </form>
             <div id="street-view-results"></div>
@@ -49,7 +149,8 @@
         <!-- Section 2: Admin Pothole Inspector -->
         <div class="detector-section">
             <h2>Admin Pothole Inspector</h2>
-            <p>Enter a full address to fetch the nearest street-level image from KartaView and run the pothole detection model.</p>
+            <p>Enter a full address to fetch the nearest street-level image from KartaView and run the pothole detection
+                model.</p>
             <form id="address-form">
                 <input type="text" id="street" name="street" placeholder="Street Name" required>
                 <input type="text" id="city" name="city" placeholder="City" required>
@@ -62,7 +163,7 @@
 
     <script>
         // Handler for Street View Detector
-        document.getElementById('street-view-form').addEventListener('submit', async function(event) {
+        document.getElementById('street-view-form').addEventListener('submit', async function (event) {
             event.preventDefault();
             const address = document.getElementById('address').value;
             const resultsContainer = document.getElementById('street-view-results');
@@ -80,7 +181,7 @@
                 if (!response.ok) {
                     throw new Error(data.error || 'An unknown error occurred.');
                 }
-                
+
                 resultsContainer.innerHTML = '';
 
                 if (data.frames && data.frames.length > 0) {
@@ -91,10 +192,10 @@
                     data.frames.forEach(frame => {
                         const frameElement = document.createElement('div');
                         frameElement.classList.add('result-frame');
-                        
+
                         let detections_html = 'No potholes detected.';
                         let detections_obj = frame.detections;
-                        if(detections_obj && detections_obj.potholes && detections_obj.potholes.length > 0){
+                        if (detections_obj && detections_obj.potholes && detections_obj.potholes.length > 0) {
                             detections_html = '<ul>';
                             detections_obj.potholes.forEach(p => {
                                 detections_html += `<li>Confidence: ${p.confidence.toFixed(2)}, Box: [${p.box.join(', ')}]</li>`;
@@ -131,14 +232,14 @@
         });
 
         // Handler for Admin Pothole Inspector
-        document.getElementById('address-form').addEventListener('submit', async function(event) {
+        document.getElementById('address-form').addEventListener('submit', async function (event) {
             event.preventDefault();
-            
+
             const street = document.getElementById('street').value;
             const city = document.getElementById('city').value;
             const pincode = document.getElementById('pincode').value;
             const resultsContainer = document.getElementById('admin-inspector-results');
-            
+
             resultsContainer.innerHTML = '<div class="loader"></div><p>Fetching and analyzing image... Please wait.</p>';
 
             try {
@@ -155,8 +256,8 @@
                 }
 
                 if (data.error) {
-                     resultsContainer.innerHTML = `<p class="error-message">${data.error}</p>`;
-                     return;
+                    resultsContainer.innerHTML = `<p class="error-message">${data.error}</p>`;
+                    return;
                 }
 
                 let detections_html = 'No potholes detected.';
@@ -191,5 +292,7 @@
             }
         });
     </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 </body>
+
 </html>

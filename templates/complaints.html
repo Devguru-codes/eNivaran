@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <title>View Complaints - eNivaran</title>
@@ -19,17 +20,17 @@
     <!-- Custom CSS -->
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
+    {% include 'components/navbar.html' %}
     <div id="app-root"></div>
 
-    <div id="server-data" 
-        data-complaints='{{ complaints | tojson | safe if complaints else "[]" }}'
+    <div id="server-data" data-complaints='{{ complaints | tojson | safe if complaints else "[]" }}'
         data-search-id='{{ search_id | tojson | safe if search_id else '""' }}'
         data-sort-by='{{ sort_by | tojson | safe if sort_by else '"time_desc"' }}'
         data-is-admin='{{ "true" if session.get("is_admin") else "false" }}'
         data-is-higher-admin='{{ "true" if session.get("is_higher_admin") else "false" }}'
-        data-messages='{{ get_flashed_messages(with_categories=true) | tojson | safe }}'
-        style="display: none;">
+        data-messages='{{ get_flashed_messages(with_categories=true) | tojson | safe }}' style="display: none;">
     </div>
 
     <script type="text/javascript">
@@ -89,7 +90,7 @@
                         headers: { 'Content-Type': 'application/json' }
                     });
                     const data = await response.json();
-                    
+
                     if (data.success) {
                         const upvoteSpan = document.getElementById(`upvotes-${complaintId}`);
                         if (upvoteSpan) {
@@ -111,45 +112,6 @@
             // --- Render Logic ---
             return (
                 <React.Fragment>
-                    {/* Navigation */}
-                    <nav className="navbar navbar-expand-lg navbar-light sticky-top" ref={navbarRef}>
-                        <div className="container">
-                            <a className="navbar-brand" href="/">
-                                <i className="bi bi-person-check me-2"></i>
-                                eNivaran
-                            </a>
-                            <button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                                <span className="navbar-toggler-icon"></span>
-                            </button>
-                            <div className="collapse navbar-collapse justify-content-end" id="navbarNav">
-                                <ul className="navbar-nav">
-                                    <li className="nav-item">
-                                        <a className="nav-link" href="/">Home</a>
-                                    </li>
-                                    <li className="nav-item">
-                                        <a className="nav-link active" href="/complaints">Complaints</a>
-                                    </li>
-                                    <li className="nav-item">
-                                        <a className="nav-link" href="/my_complaints">My Complaints</a>
-                                    </li>
-                                    <li className="nav-item">
-                                        <a className="nav-link" href="/tools">Tools</a>
-                                    </li>
-                                    {(!isAdmin || isHigherAdmin) &&
-                                        <li className="nav-item"><a className="nav-link" href="/leaderboard">Leaderboard</a></li>
-                                    }
-                                    <li className="nav-item">
-                                        <a className="nav-link" href="/logout">Logout</a>
-                                    </li>
-                                    {isAdmin && (
-                                        <li className="nav-item">
-                                            <a className="nav-link" href="/admin_dashboard">Admin Dashboard</a>
-                                        </li>
-                                    )}
-                                </ul>
-                            </div>
-                        </div>
-                    </nav>
 
                     {/* Main Content */}
                     <div className="container py-5">
@@ -174,7 +136,7 @@
                                 {/* Search & Sort Controls */}
                                 <div className="row g-3 mb-4">
                                     <div className="col-md-6">
-                                        <form method="get" action="/complaints" className="d-flex gap-2">
+                                        <form method="get" action="/complaints" className="d-flex gap-3">
                                             <div className="flex-grow-1">
                                                 <label htmlFor="search_id" className="form-label">Search by ID</label>
                                                 <input
@@ -248,7 +210,7 @@
                                                                             src={`data:image/jpeg;base64,${complaint.annotated_image}`}
                                                                             alt="AI Annotated Complaint"
                                                                             className="img-thumbnail border-warning"
-                                                                            style={{maxWidth: "80px", cursor: 'pointer'}}
+                                                                            style={{ maxWidth: "80px", cursor: 'pointer' }}
                                                                             data-bs-toggle="modal"
                                                                             data-bs-target={`#annotatedModal-${complaint.id}`}
                                                                         />
@@ -268,11 +230,10 @@
                                                             </span>
                                                         </td>
                                                         <td>
-                                                            <span className={`badge small ${
-                                                                complaint.priority === 'High' ? 'bg-danger' :
+                                                            <span className={`badge small ${complaint.priority === 'High' ? 'bg-danger' :
                                                                 complaint.priority === 'Medium' ? 'bg-warning text-dark' :
-                                                                'bg-success'
-                                                            }`}>
+                                                                    'bg-success'
+                                                                }`}>
                                                                 {complaint.priority}
                                                             </span>
                                                         </td>
@@ -280,12 +241,11 @@
                                                             {new Date(complaint.submitted_at).toLocaleDateString()}
                                                         </td>
                                                         <td>
-                                                            <span className={`badge bg-${
-                                                                complaint.status === 'Submitted' ? 'warning' :
+                                                            <span className={`badge bg-${complaint.status === 'Submitted' ? 'warning' :
                                                                 complaint.status === 'Approved' ? 'success' :
-                                                                complaint.status === 'Rejected' ? 'danger' :
-                                                                'info'
-                                                            } small`}>
+                                                                    complaint.status === 'Rejected' ? 'danger' :
+                                                                        'info'
+                                                                } small`}>
                                                                 {complaint.status}
                                                             </span>
                                                         </td>
@@ -463,7 +423,8 @@
         <div class="chatbot-messages" id="chatbot-messages"></div>
         <div class="chatbot-input">
             <input type="file" id="chatbot-file-input" style="display: none;" accept="image/*,application/pdf">
-            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i class="bi bi-paperclip"></i></button>
+            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i
+                    class="bi bi-paperclip"></i></button>
             <input type="text" id="chatbot-input-field" placeholder="Ask a question..." autocomplete="off">
             <button class="send-btn" id="chatbot-send-btn"><i class="bi bi-send"></i></button>
         </div>
@@ -557,7 +518,7 @@
                 conversation.push({ sender: 'user', text: text, type: 'text' });
                 saveConversation();
                 inputField.value = '';
-                
+
                 addMessage('', 'ai', 'typing');
 
                 try {
@@ -566,14 +527,14 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ history: conversation.slice(0, -1), message: text })
                     });
-                    
+
                     document.getElementById('typing-indicator')?.remove();
-                    
+
                     if (!response.ok) {
                         const err = await response.json();
                         throw new Error(err.error || 'Failed to get AI response.');
                     }
-                    
+
                     const data = await response.json();
                     addMessage(data.response, 'ai');
                     conversation.push({ sender: 'ai', text: data.response, type: 'text' });
@@ -586,7 +547,7 @@
             const handleFileUpload = async (file) => {
                 const formData = new FormData();
                 formData.append('file', file);
-                
+
                 const fileMsg = addMessage(`Uploading ${file.name}...`, 'user', 'file');
 
                 try {
@@ -595,30 +556,30 @@
                         body: formData
                     });
                     if (!response.ok) throw new Error('Upload failed.');
-                    
+
                     const data = await response.json();
                     fileMsg.querySelector('span').textContent = data.message;
                     const userMsgText = `I have uploaded a file named: ${data.filename}. Please acknowledge it.`;
-                    
+
                     conversation.push({ sender: 'user', text: userMsgText, type: 'text' });
                     saveConversation();
-                    
+
                     addMessage('', 'ai', 'typing');
-                    
+
                     const aiResponse = await fetch('/chat/ai', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ history: conversation.slice(0, -1), message: userMsgText })
                     });
-                    
+
                     document.getElementById('typing-indicator')?.remove();
-                    
+
                     if (!aiResponse.ok) throw new Error('AI response failed after upload.');
                     const aiData = await aiResponse.json();
                     addMessage(aiData.response, 'ai');
                     conversation.push({ sender: 'ai', text: aiData.response, type: 'text' });
                     saveConversation();
-                    
+
                 } catch (error) {
                     fileMsg.querySelector('span').textContent = `Error: ${error.message}`;
                     fileMsg.style.backgroundColor = '#f8d7da';
@@ -658,4 +619,5 @@
     </script>
     <!-- AI Chatbot End -->
 </body>
+
 </html>

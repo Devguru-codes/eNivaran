@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Complaint Heatmap - eNivaran</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js" />
+
+    <style>
+        #map {
+            height: calc(100vh - 200px);
+            min-height: 500px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .filter-panel {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+
+        .legend {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            margin-top: 15px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        .stats-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+    </style>
+</head>
+
+<body>
+    {% include 'components/navbar.html' %}
+
+    <div class="container-fluid py-4">
+        <div class="row">
+            <div class="col-lg-3">
+                <div class="filter-panel">
+                    <h5 class="mb-3"><i class="bi bi-funnel me-2"></i>Filters</h5>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Issue Type</label>
+                        <select class="form-select" id="issueTypeFilter">
+                            <option value="">All Types</option>
+                            <option value="Pothole">Pothole</option>
+                            <option value="Streetlight">Streetlight</option>
+                            <option value="Garbage">Garbage</option>
+                            <option value="Water Supply">Water Supply</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Priority</label>
+                        <select class="form-select" id="priorityFilter">
+                            <option value="">All Priorities</option>
+                            <option value="High">High</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Low">Low</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Status</label>
+                        <select class="form-select" id="statusFilter">
+                            <option value="">All Statuses</option>
+                            <option value="Submitted">Submitted</option>
+                            <option value="Approved">Approved</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Rejected">Rejected</option>
+                        </select>
+                    </div>
+
+
+
+                    <button class="btn btn-primary w-100" onclick="applyFilters()">
+                        <i class="bi bi-check-circle me-2"></i>Apply Filters
+                    </button>
+                    <button class="btn btn-outline-secondary w-100 mt-2" onclick="resetFilters()">
+                        <i class="bi bi-arrow-clockwise me-2"></i>Reset
+                    </button>
+                </div>
+
+                <div class="stats-card">
+                    <h6 class="mb-3">Statistics</h6>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Total Complaints:</span>
+                        <strong id="totalComplaints">0</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Visible:</span>
+                        <strong id="visibleComplaints">0</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span>High Priority:</span>
+                        <strong id="highPriority">0</strong>
+                    </div>
+                </div>
+
+                <div class="legend">
+                    <h6 class="mb-3">Legend</h6>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #dc3545;"></div>
+                        <span>High Priority</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #ffc107;"></div>
+                        <span>Medium Priority</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #28a745;"></div>
+                        <span>Low Priority</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-9">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-0">
+                        <div id="map"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+    <script>
+        let map, markersLayer, heatmapLayer, allComplaints = [];
+
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([20.5937, 78.9629], 5); // Center of India
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors',
+                maxZoom: 19
+            }).addTo(map);
+
+            markersLayer = L.markerClusterGroup({
+                chunkedLoading: true,
+                spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false,
+                zoomToBoundsOnClick: true
+            });
+
+            map.addLayer(markersLayer);
+        }
+
+        // Fetch complaints data
+        async function loadComplaints() {
+            try {
+                // Load India Boundary first
+                try {
+                    const boundaryResponse = await fetch('/static/india_boundary_full.geojson');
+                    if (boundaryResponse.ok) {
+                        const boundaryData = await boundaryResponse.json();
+                        L.geoJSON(boundaryData, {
+                            style: {
+                                color: '#CC5500', // Darker Saffron (Burnt Orange)
+                                weight: 6,        // Thicker edges
+                                opacity: 0.9,
+                                fillOpacity: 0.05 // Subtle fill
+                            }
+                        }).addTo(map);
+                    }
+                } catch (e) {
+                    console.error("Could not load India boundary:", e);
+                }
+
+                const response = await fetch('/api/complaints/geojson');
+                const data = await response.json();
+                allComplaints = data.features;
+                updateStats();
+                applyFilters();
+            } catch (error) {
+                console.error('Error loading complaints:', error);
+                alert('Failed to load complaints data');
+            }
+        }
+
+        // Get marker color based on priority
+        function getMarkerColor(priority) {
+            switch (priority) {
+                case 'High': return '#dc3545';
+                case 'Medium': return '#ffc107';
+                case 'Low': return '#28a745';
+                default: return '#6c757d';
+            }
+        }
+
+        // Create custom icon
+        function createCustomIcon(priority) {
+            const color = getMarkerColor(priority);
+            return L.divIcon({
+                className: 'custom-marker',
+                html: `<div style="background-color: ${color}; width: 25px; height: 25px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.3);"></div>`,
+                iconSize: [25, 25],
+                iconAnchor: [12, 12]
+            });
+        }
+
+        // Apply filters
+        function applyFilters() {
+            const issueType = document.getElementById('issueTypeFilter').value;
+            const priority = document.getElementById('priorityFilter').value;
+            const status = document.getElementById('statusFilter').value;
+
+            // Clear existing layers
+            markersLayer.clearLayers();
+
+            // Filter complaints
+            const filtered = allComplaints.filter(complaint => {
+                const props = complaint.properties;
+                return (!issueType || props.issue_type === issueType) &&
+                    (!priority || props.priority === priority) &&
+                    (!status || props.status === status);
+            });
+
+            // Add markers with clustering
+            filtered.forEach(complaint => {
+                const props = complaint.properties;
+                const coords = complaint.geometry.coordinates;
+
+                const marker = L.marker([coords[1], coords[0]], {
+                    icon: createCustomIcon(props.priority)
+                });
+
+                const popupContent = `
+                        <div style="min-width: 200px;">
+                            <h6><strong>Complaint #${props.id}</strong></h6>
+                            <p class="mb-1"><strong>Type:</strong> ${props.issue_type}</p>
+                            <p class="mb-1"><strong>Priority:</strong> <span class="badge bg-${props.priority === 'High' ? 'danger' : props.priority === 'Medium' ? 'warning' : 'success'}">${props.priority}</span></p>
+                            <p class="mb-1"><strong>Status:</strong> ${props.status}</p>
+                            <p class="mb-1"><strong>Location:</strong> ${props.city || 'N/A'}</p>
+                            <p class="mb-2"><strong>Description:</strong> ${props.text.substring(0, 100)}${props.text.length > 100 ? '...' : ''}</p>
+                            <a href="/complaints?search_id=${props.id}" class="btn btn-sm btn-primary" target="_blank">View Details</a>
+                        </div>
+                    `;
+
+                marker.bindPopup(popupContent);
+                markersLayer.addLayer(marker);
+            });
+
+            // Update visible count
+            document.getElementById('visibleComplaints').textContent = filtered.length;
+
+            // Fit bounds if there are markers
+            if (filtered.length > 0) {
+                map.fitBounds(markersLayer.getBounds(), { padding: [50, 50] });
+            }
+        }
+
+        // Reset filters
+        function resetFilters() {
+            document.getElementById('issueTypeFilter').value = '';
+            document.getElementById('priorityFilter').value = '';
+            document.getElementById('statusFilter').value = '';
+            applyFilters();
+        }
+
+        // Update statistics
+        function updateStats() {
+            const total = allComplaints.length;
+            const highPriority = allComplaints.filter(c => c.properties.priority === 'High').length;
+
+            document.getElementById('totalComplaints').textContent = total;
+            document.getElementById('visibleComplaints').textContent = total;
+            document.getElementById('highPriority').textContent = highPriority;
+        }
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', function () {
+            initMap();
+            loadComplaints();
+        });
+    </script>
+</body>
+
+</html>

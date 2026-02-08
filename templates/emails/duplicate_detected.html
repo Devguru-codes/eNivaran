@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: #f9f9f9;
+            border-radius: 8px;
+            padding: 30px;
+            border: 1px solid #ddd;
+        }
+
+        .header {
+            background-color: #9C27B0;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px 8px 0 0;
+            margin: -30px -30px 20px -30px;
+        }
+
+        .complaint-details {
+            background-color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #9C27B0;
+        }
+
+        .info-box {
+            background-color: #e1bee7;
+            border: 1px solid #9C27B0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+
+        .button {
+            display: inline-block;
+            padding: 12px 30px;
+            background-color: #9C27B0;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+
+        .button:hover {
+            background-color: #7b1fa2;
+        }
+
+        .footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            font-size: 12px;
+            color: #666;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Duplicate Complaint Detected</h1>
+        </div>
+
+        <p>Hello {{ username }},</p>
+
+        <p>Thank you for reporting this issue. Our system has detected that a similar complaint has already been
+            submitted:</p>
+
+        <div class="complaint-details">
+            <p><strong>Your Complaint ID:</strong> #{{ complaint_id }}</p>
+            <p><strong>Issue Type:</strong> {{ issue_type }}</p>
+            <p><strong>Location:</strong> {{ location }}</p>
+        </div>
+
+        <div class="info-box">
+            <p><strong>Original Complaint ID:</strong> #{{ original_complaint_id }}</p>
+            <p>Your complaint has been linked to the original report. You can track the progress of the original
+                complaint, and any updates will be reflected for your submission as well.</p>
+        </div>
+
+        <p style="text-align: center;">
+            <a href="{{ original_complaint_url }}" class="button">View Original Complaint</a>
+        </p>
+
+        <p>By consolidating duplicate reports, we can better prioritize and resolve issues more efficiently. Thank you
+            for your understanding and for helping make your community better!</p>
+
+        <div class="footer">
+            <p>This is an automated message from eNivaran. Please do not reply to this email.</p>
+            <p>&copy; 2026 eNivaran - Civic Issue Management Platform</p>
+        </div>
+    </div>
+</body>
+
+</html>

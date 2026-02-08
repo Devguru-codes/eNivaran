@@ -60,6 +60,8 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
 
 *   **User Authentication & Security:** 
     * Secure signup/login system with password hashing
+    * **Google OAuth 2.0 Integration** for one-click login
+    * **Email Verification** system for user validity
     * Session-based authentication
     * Role-based access control (user/admin)
     * Secure file upload handling
@@ -75,78 +77,44 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
 ## Technology Stack
 
 ### Frontend Architecture
-* **React (Client-side Rendering)**
-  - In-browser Babel for JSX compilation
-  - Single Page Application (SPA) design
-  - Component-based structure
-  - State management with React hooks
-
-* **UI Framework & Styling**
-  - Bootstrap 5
-  - Custom CSS
-  - AOS animations
-  - Responsive design
-  - Bootstrap Icons
+* **Hybrid Approach:**
+  - **Server-Side Rendering:** Flask + Jinja2 Templates for core structure and SEO.
+  - **Client-Side Interactivity:** React.js (via CDN with in-browser Babel) for dynamic components.
+* **UI Framework:** Bootstrap 5 for responsive layout and styling.
+* **Styling:** Custom CSS + Bootstrap Icons + AOS (Animate On Scroll).
 
 ### Backend Systems
-* **Core Backend:**  
-  - Python 3.11
-  - Flask framework
-  - RESTful API design
-  - Session management
-  - File handling
+* **Core Framework:** Python 3.11+ with Flask.
+* **Authentication:** 
+  - Session-based auth with Werkzeug security.
+  - **Google OAuth 2.0** verification and login.
+  - Email verification via Flask-Mail.
+* **Database:**
+  - **SQLite:** Primary relational database (Users, Complaints, Feedback).
+  - **Firebase Realtime Database:** Low-latency chat synchronization.
 
-* **Database Systems:**  
-  - SQLite (Users, Complaints, Pothole Detection)
-  - Firebase Realtime Database (Chat System)
-  - Efficient blob storage for images
-  - Transaction management
+### Artificial Intelligence & Machine Learning
+* **Generative AI:**
+  - **Google Gemini 2.0 Flash:** Powered by `google-genai` SDK for the AI Chatbot (J.A.R.V.I.S) and Case Summarizer.
+* **Computer Vision (Pothole Detection):**
+  - **YOLOv8 (Ultralytics):** State-of-the-art object detection.
+  - **ONNX Runtime:** Optimized model inference (`pothole_detector_v1.onnx`).
+  - **OpenCV & Pillow:** Image preprocessing and annotation.
+* **Duplicate Detection Engine:**
+  - **Text:** `Sentence-Transformers` (SBERT) for semantic similarity.
+  - **Images:** `ResNet50` (via PyTorch/Torchvision) for visual feature embedding.
+  - **Logic:** `XGBoost` classifier for final duplicate probability.
+  - **Clustering:** `Scikit-learn` (DBSCAN/KMeans) for geospatial grouping.
 
-### Machine Learning & AI
-* **Pothole Detection:**  
-  - ONNX Runtime
-  - Custom YOLO model
-  - OpenCV integration
-  - Depth estimation
-  - Priority assessment
+### Services & Integrations
+* **Maps & Location:** `Geopy` (Nominatim) for address-to-coordinate conversion.
+* **Street View:** `KartaView API` for fetching street-level imagery.
+* **Email:** SMTP integration for notifications.
 
-* **Duplicate Detection:**
-  - ResNet50 for image features
-  - Sentence-BERT for text analysis
-  - XGBoost classifier
-  - KMeans clustering
-  - Cosine similarity
-
-* **AI Chatbot:**
-  - Google Generative AI (Gemini 2.5)
-  - Context management
-  - File processing
-  - Response formatting
-
-### Utilities & Support
-* **Image Processing:**
-  - OpenCV (cv2)
-  - Pillow (PIL)
-  - Matplotlib
-  - Base64 encoding/decoding
-
-* **Data Processing:**
-  - NumPy
-  - Scikit-learn
-  - TF-IDF vectorization
-  - StandardScaler
-
-* **Location Services:**
-  - Geopy
-  - Coordinate conversion
-  - Distance calculations
-  - Location clustering
-
-* **System Utilities:**
-  - Werkzeug
-  - Python Logging
-  - Performance monitoring
-  - Error handling
+### DevOps & Tools
+* **Containerization:** Docker & Docker Compose.
+* **Environment Management:** `python-dotenv`.
+* **Version Control:** Git.
 
 ## Environment Setup
 

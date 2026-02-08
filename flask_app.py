@@ -6,6 +6,8 @@ import io
 import datetime
 import json
 import uuid
+import time
+import requests
 from flask import Flask, request, render_template, jsonify, send_from_directory, session, redirect, url_for, flash
 from flask.json.provider import DefaultJSONProvider
 import logging
@@ -13,15 +15,18 @@ from flask.logging import default_handler
 import firebase_admin
 from firebase_admin import credentials, db
 from dotenv import load_dotenv
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from google.auth.exceptions import RefreshError
-import cv2  # Import OpenCV
-import numpy as np # Import numpy
+import cv2
+import numpy as np
 from authlib.integrations.flask_client import OAuth
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderServiceError
+from flask_mail import Mail, Message
+from itsdangerous import URLSafeTimedSerializer, SignatureExpired, BadSignature
 
 from pothole_detection import run_pothole_detection, assess_road_video, run_pothole_detection_from_bytes
 from duplication_detection_code import get_duplicate_detector
@@ -82,14 +87,7 @@ class CustomJSONEncoder(DefaultJSONProvider):
             print(f"JSON loads error: {e}")
             return None
 
-from authlib.integrations.flask_client import OAuth
-from werkzeug.utils import secure_filename
-from werkzeug.security import generate_password_hash, check_password_hash
-from geopy.geocoders import Nominatim
-from geopy.exc import GeocoderServiceError
-
-from pothole_detection import run_pothole_detection, assess_road_video
-from duplication_detection_code import get_duplicate_detector
+# App initialization follows...
 
 app = Flask(
     __name__,
@@ -97,6 +95,17 @@ app = Flask(
     static_folder="static"
 )
 app.config['SECRET_KEY'] = 'dev-secret-key-replace-later'
+
+# Email configuration
+app.config['MAIL_SERVER'] = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
+app.config['MAIL_PORT'] = int(os.getenv('MAIL_PORT', 587))
+app.config['MAIL_USE_TLS'] = os.getenv('MAIL_USE_TLS', 'True') == 'True'
+app.config['MAIL_USERNAME'] = os.getenv('MAIL_USERNAME')
+app.config['MAIL_PASSWORD'] = os.getenv('MAIL_PASSWORD')
+app.config['MAIL_DEFAULT_SENDER'] = os.getenv('MAIL_DEFAULT_SENDER', 'eNivaran <noreply@enivaran.com>')
+
+mail = Mail(app)
+serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
 
 # OAuth setup
 oauth = OAuth(app)
@@ -155,11 +164,13 @@ except Exception as e:
 try:
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
     if not GEMINI_API_KEY: raise ValueError("GEMINI_API_KEY not found.")
-    genai.configure(api_key=GEMINI_API_KEY)
-    chat_model = genai.GenerativeModel('gemini-2.5-flash')
-    app.logger.info("Google Gemini AI configured successfully.")
+    genai_client = genai.Client(api_key=GEMINI_API_KEY)
+    # Initialize chat model for AI summarizer
+    chat_model = genai_client.models.generate_content
+    app.logger.info("Google Gemini AI configured successfully with new google.genai package.")
 except Exception as e:
     app.logger.error(f"Failed to configure Google Gemini AI: {e}")
+    genai_client = None
     chat_model = None
 
 def load_existing_complaints_into_detector():
@@ -278,6 +289,177 @@ def get_city_state_from_coordinates(lat, lon):
         app.logger.warning(f"Reverse geocoding failed for coordinates {lat}, {lon}: {e}")
     return None, None
 
+# --- Email Helper Functions ---
+
+def generate_verification_token(user_id):
+    """Generate a secure verification token for email verification"""
+    return serializer.dumps(user_id, salt='email-verification')
+
+def verify_token(token, expiration=86400):
+    """Verify the email verification token (default 24 hours expiration)"""
+    try:
+        user_id = serializer.loads(token, salt='email-verification', max_age=expiration)
+        return user_id
+    except (SignatureExpired, BadSignature):
+        return None
+
+def send_email(to_email, subject, html_body, user_id=None, complaint_id=None, notification_type='general'):
+    """Send an email and log it to the database"""
+    try:
+        msg = Message(subject=subject, recipients=[to_email], html=html_body)
+        mail.send(msg)
+        
+        # Log the email notification
+        if user_id:
+            with sqlite3.connect(APP_DB) as conn:
+                conn.execute('''
+                    INSERT INTO email_notifications (user_id, complaint_id, notification_type, subject, body, status)
+                    VALUES (?, ?, ?, ?, ?, 'sent')
+                ''', (user_id, complaint_id, notification_type, subject, html_body))
+                conn.commit()
+        
+        app.logger.info(f"Email sent to {to_email}: {subject}")
+        return True
+    except Exception as e:
+        app.logger.error(f"Failed to send email to {to_email}: {e}")
+        
+        # Log failed email
+        if user_id:
+            try:
+                with sqlite3.connect(APP_DB) as conn:
+                    conn.execute('''
+                        INSERT INTO email_notifications (user_id, complaint_id, notification_type, subject, body, status)
+                        VALUES (?, ?, ?, ?, ?, 'failed')
+                    ''', (user_id, complaint_id, notification_type, subject, str(e)))
+                    conn.commit()
+            except Exception as db_error:
+                app.logger.error(f"Failed to log email error: {db_error}")
+        
+        return False
+
+def send_verification_email(user_id, email, username):
+    """Send email verification link to user"""
+    token = generate_verification_token(user_id)
+    verification_url = url_for('verify_email', token=token, _external=True)
+    
+    # Store token in database
+    expires_at = datetime.datetime.now() + datetime.timedelta(hours=24)
+    with sqlite3.connect(APP_DB) as conn:
+        conn.execute('''
+            UPDATE users SET verification_token = ?, verification_token_expires = ?
+            WHERE id = ?
+        ''', (token, expires_at, user_id))
+        conn.commit()
+    
+    # Render email template
+    html_body = render_template('emails/verification.html', 
+                               username=username, 
+                               verification_url=verification_url)
+    
+    return send_email(email, 'Verify Your eNivaran Email', html_body, user_id, None, 'verification')
+
+def send_status_update_email(user_id, complaint_id, status, remarks=None):
+    """Send email notification when complaint status changes"""
+    try:
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            user = conn.execute('SELECT email, username, email_verified FROM users WHERE id = ?', (user_id,)).fetchone()
+            complaint = conn.execute('''
+                SELECT id, issue_type, city, state, location_lat, location_lon 
+                FROM complaints WHERE id = ?
+            ''', (complaint_id,)).fetchone()
+            
+            if not user or not complaint:
+                return False
+            
+            # Only send if email is verified
+            if not user.get('email_verified'):
+                app.logger.info(f"Skipping email to unverified user {user_id}")
+                return False
+            
+            location = f"{complaint.get('city', 'Unknown')}, {complaint.get('state', 'Unknown')}"
+            complaint_url = url_for('view_complaints', search_id=complaint_id, _external=True)
+            
+            html_body = render_template('emails/status_update.html',
+                                       username=user['username'],
+                                       complaint_id=complaint_id,
+                                       issue_type=complaint['issue_type'],
+                                       location=location,
+                                       status=status,
+                                       remarks=remarks,
+                                       complaint_url=complaint_url)
+            
+            return send_email(user['email'], 
+                            f'Complaint #{complaint_id} Status Update', 
+                            html_body, user_id, complaint_id, 'status_update')
+    except Exception as e:
+        app.logger.error(f"Error sending status update email: {e}")
+        return False
+
+def send_admin_remarks_email(user_id, complaint_id, remarks):
+    """Send email notification when admin adds remarks"""
+    try:
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            user = conn.execute('SELECT email, username, email_verified FROM users WHERE id = ?', (user_id,)).fetchone()
+            complaint = conn.execute('''
+                SELECT id, issue_type, city, state 
+                FROM complaints WHERE id = ?
+            ''', (complaint_id,)).fetchone()
+            
+            if not user or not complaint or not user.get('email_verified'):
+                return False
+            
+            location = f"{complaint.get('city', 'Unknown')}, {complaint.get('state', 'Unknown')}"
+            complaint_url = url_for('view_complaints', search_id=complaint_id, _external=True)
+            
+            html_body = render_template('emails/admin_remarks.html',
+                                       username=user['username'],
+                                       complaint_id=complaint_id,
+                                       issue_type=complaint['issue_type'],
+                                       location=location,
+                                       remarks=remarks,
+                                       complaint_url=complaint_url)
+            
+            return send_email(user['email'], 
+                            f'New Remarks on Complaint #{complaint_id}', 
+                            html_body, user_id, complaint_id, 'admin_remarks')
+    except Exception as e:
+        app.logger.error(f"Error sending admin remarks email: {e}")
+        return False
+
+def send_duplicate_notification_email(user_id, complaint_id, original_complaint_id):
+    """Send email notification when duplicate is detected"""
+    try:
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            user = conn.execute('SELECT email, username, email_verified FROM users WHERE id = ?', (user_id,)).fetchone()
+            complaint = conn.execute('''
+                SELECT id, issue_type, city, state 
+                FROM complaints WHERE id = ?
+            ''', (complaint_id,)).fetchone()
+            
+            if not user or not complaint or not user.get('email_verified'):
+                return False
+            
+            location = f"{complaint.get('city', 'Unknown')}, {complaint.get('state', 'Unknown')}"
+            original_complaint_url = url_for('view_complaints', search_id=original_complaint_id, _external=True)
+            
+            html_body = render_template('emails/duplicate_detected.html',
+                                       username=user['username'],
+                                       complaint_id=complaint_id,
+                                       issue_type=complaint['issue_type'],
+                                       location=location,
+                                       original_complaint_id=original_complaint_id,
+                                       original_complaint_url=original_complaint_url)
+            
+            return send_email(user['email'], 
+                            f'Duplicate Complaint Detected - #{complaint_id}', 
+                            html_body, user_id, complaint_id, 'duplicate_detected')
+    except Exception as e:
+        app.logger.error(f"Error sending duplicate notification email: {e}")
+        return False
+
 from functools import wraps
 
 def login_required(f):
@@ -292,7 +474,7 @@ def login_required(f):
         try:
             with sqlite3.connect(APP_DB) as conn:
                 conn.row_factory = dict_factory
-                user = conn.execute('SELECT id, username, role FROM users WHERE id = ?', 
+                user = conn.execute('SELECT id, username, role, email_verified FROM users WHERE id = ?', 
                                  (session['user_id'],)).fetchone()
                 
                 if not user:
@@ -304,6 +486,7 @@ def login_required(f):
                 # Update session with latest user data
                 session['username'] = user['username']
                 session['role'] = user['role']
+                session['email_verified'] = user['email_verified']
                 session['is_admin'] = user['role'] in ['admin', 'higher_admin']
                 session['is_higher_admin'] = user['role'] == 'higher_admin'
                 
@@ -505,6 +688,35 @@ def init_database():
             app.logger.info("Adding 'submitted_at' column to 'feedback' table.")
             c.execute("ALTER TABLE feedback ADD COLUMN submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
         
+        # --- Email Verification Columns ---
+        c.execute("PRAGMA table_info(users)")
+        columns = [row[1] for row in c.fetchall()]
+        if 'email_verified' not in columns:
+            app.logger.info("Adding 'email_verified' column to 'users' table.")
+            c.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0")
+        if 'verification_token' not in columns:
+            app.logger.info("Adding 'verification_token' column to 'users' table.")
+            c.execute("ALTER TABLE users ADD COLUMN verification_token TEXT")
+        if 'verification_token_expires' not in columns:
+            app.logger.info("Adding 'verification_token_expires' column to 'users' table.")
+            c.execute("ALTER TABLE users ADD COLUMN verification_token_expires TIMESTAMP")
+        
+        # --- Email Notifications Table ---
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS email_notifications (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                complaint_id INTEGER,
+                notification_type TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                body TEXT NOT NULL,
+                sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                status TEXT DEFAULT 'sent',
+                FOREIGN KEY (user_id) REFERENCES users (id),
+                FOREIGN KEY (complaint_id) REFERENCES complaints (id)
+            )
+        ''')
+        
         # Ensure admin users exist...
         c.execute("SELECT id FROM users WHERE username = ?", ('admin001',))
         if c.fetchone() is None:
@@ -599,6 +811,26 @@ def serve_processed_video(filename):
 def static_files(filename):
     return send_from_directory('static', filename)
 
+@app.route('/uploads/feedback_files/<path:filename>')
+@login_required
+def serve_feedback_image(filename):
+    """Serve feedback images with authentication (Issue #9 fix)"""
+    # Only admins and the user who submitted the feedback can view it
+    if not session.get('is_admin'):
+        # Check if this feedback belongs to the current user
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            feedback = conn.execute(
+                'SELECT user_id FROM feedback WHERE feedback_image_path = ?', 
+                (filename,)
+            ).fetchone()
+            if not feedback or feedback['user_id'] != session.get('user_id'):
+                return jsonify({'error': 'Unauthorized'}), 403
+    
+    feedback_folder = os.path.join(app.config['UPLOAD_FOLDER'], 'feedback_files')
+    return send_from_directory(feedback_folder, filename)
+
+
 
 @app.route('/oauth/google/login')
 def oauth_google_login():
@@ -610,13 +842,25 @@ def oauth_google_login():
 @app.route('/oauth/google/authorize')
 def oauth_google_authorize():
     app.logger.info("OAuth authorize route called")
-    token = google.authorize_access_token()
-    # Fetch userinfo from Google API
-    userinfo_resp = google.get('https://www.googleapis.com/oauth2/v2/userinfo', token=token)
-    if userinfo_resp.status_code != 200:
-        flash('Failed to fetch user information.', 'error')
+    try:
+        token = google.authorize_access_token()
+    except Exception as e:
+        app.logger.error(f"OAuth token authorization failed: {e}")
+        flash('Google authentication failed. Please check your OAuth configuration.', 'error')
         return redirect(url_for('login'))
-    userinfo = userinfo_resp.json()
+    
+    # Fetch userinfo from Google API
+    try:
+        userinfo_resp = google.get('https://www.googleapis.com/oauth2/v2/userinfo', token=token)
+        if userinfo_resp.status_code != 200:
+            flash('Failed to fetch user information from Google.', 'error')
+            return redirect(url_for('login'))
+        userinfo = userinfo_resp.json()
+    except Exception as e:
+        app.logger.error(f"Failed to fetch Google userinfo: {e}")
+        flash('Failed to retrieve user information. Please try again.', 'error')
+        return redirect(url_for('login'))
+    
     app.logger.info(f"Userinfo: {userinfo}")
 
     google_id = userinfo.get('id')
@@ -633,9 +877,9 @@ def oauth_google_authorize():
         user = conn.execute('SELECT * FROM users WHERE google_id = ?', (google_id,)).fetchone()
 
         if not user:
-            # Create new user
-            conn.execute('INSERT INTO users (username, full_name, password_hash, provider, google_id, email) VALUES (?, ?, ?, ?, ?, ?)',
-                        (email, full_name, "", 'google', google_id, email))
+            # Create new user with verified email (Google already verified it)
+            conn.execute('INSERT INTO users (username, full_name, password_hash, provider, google_id, email, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                        (email, full_name, "", 'google', google_id, email, 1))
             user = conn.execute('SELECT * FROM users WHERE google_id = ?', (google_id,)).fetchone()
             conn.commit()
 
@@ -643,6 +887,7 @@ def oauth_google_authorize():
         session['user_id'] = user['id']
         session['username'] = user['username']
         session['role'] = user['role']
+        session['email_verified'] = user.get('email_verified', 1)
         session['is_admin'] = user['role'] in ['admin', 'higher_admin']
         session['is_higher_admin'] = user['role'] == 'higher_admin'
         session['just_logged_in'] = True
@@ -659,11 +904,13 @@ def login():
         password = request.form['password']
         with sqlite3.connect(APP_DB) as conn:
             conn.row_factory = dict_factory
-            user = conn.execute('SELECT * FROM users WHERE username = ?', (username,)).fetchone()
+            # Try to find user by username OR email to handle both cases
+            user = conn.execute('SELECT * FROM users WHERE username = ? OR email = ?', (username, username)).fetchone()
         if user and check_password_hash(user['password_hash'], password):
             session['user_id'] = user['id']
             session['username'] = user['username']
             session['role'] = user['role']
+            session['email_verified'] = user.get('email_verified', 0)
             session['is_admin'] = user['role'] in ['admin', 'higher_admin']
             session['is_higher_admin'] = user['role'] == 'higher_admin'
             session['just_logged_in'] = True
@@ -684,23 +931,90 @@ def signup():
         username = request.form['username']
         full_name = request.form['full_name']
         password = request.form['password']
+        email = request.form.get('email', '').strip()
+        
         if not all([username, full_name, password]):
             flash('All fields are required.', 'error')
             return redirect(url_for('signup'))
+        
+        # Email is optional but recommended
+        if email and '@' not in email:
+            flash('Please enter a valid email address.', 'error')
+            return redirect(url_for('signup'))
+        
         try:
             with sqlite3.connect(APP_DB) as conn:
                 if conn.execute('SELECT id FROM users WHERE username = ?', (username,)).fetchone():
                     flash('Username already exists.', 'error')
                     return render_template('signup.html')
+                
+                # Check if email already exists
+                if email and conn.execute('SELECT id FROM users WHERE email = ?', (email,)).fetchone():
+                    flash('Email already registered.', 'error')
+                    return render_template('signup.html')
+                
                 password_hash = generate_password_hash(password)
-                conn.execute('INSERT INTO users (username, full_name, password_hash) VALUES (?, ?, ?)', (username, full_name, password_hash))
+                cursor = conn.execute(
+                    'INSERT INTO users (username, full_name, password_hash, email) VALUES (?, ?, ?, ?)', 
+                    (username, full_name, password_hash, email if email else None)
+                )
+                user_id = cursor.lastrowid
                 conn.commit()
+                
+                # Send verification email if email provided
+                if email:
+                    send_verification_email(user_id, email, username)
+                    flash('Signup successful! Please check your email to verify your account. You can log in now, but email notifications will be enabled after verification.', 'success')
+                else:
+                    flash('Signup successful! Please log in. Note: Add an email later to receive notifications.', 'success')
+                
         except sqlite3.Error as e:
             flash(f"Database error: {e}", "error")
             return render_template('signup.html')
-        flash('Signup successful! Please log in.', 'success')
+        
         return redirect(url_for('login'))
     return render_template('signup.html')
+
+@app.route('/verify_email/<token>')
+def verify_email(token):
+    """Verify user's email address using the token"""
+    user_id = verify_token(token)
+    
+    if not user_id:
+        flash('Invalid or expired verification link. Please request a new verification email.', 'error')
+        return redirect(url_for('login'))
+    
+    try:
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            user = conn.execute('SELECT id, email_verified FROM users WHERE id = ?', (user_id,)).fetchone()
+            
+            if not user:
+                flash('User not found.', 'error')
+                return redirect(url_for('login'))
+            
+            if user['email_verified']:
+                flash('Your email is already verified. You can log in.', 'info')
+                # Update session if user is currently logged in
+                if session.get('user_id') == user_id:
+                    session['email_verified'] = 1
+                return redirect(url_for('login'))
+            
+            # Mark email as verified
+            conn.execute('UPDATE users SET email_verified = 1, verification_token = NULL WHERE id = ?', (user_id,))
+            conn.commit()
+            
+            # Update session if user is currently logged in
+            if session.get('user_id') == user_id:
+                session['email_verified'] = 1
+            
+            flash('Email verified successfully! You can now log in and receive email notifications.', 'success')
+            return redirect(url_for('login'))
+            
+    except sqlite3.Error as e:
+        app.logger.error(f"Database error during email verification: {e}")
+        flash('An error occurred during verification. Please try again.', 'error')
+        return redirect(url_for('login'))
 
 @app.route('/logout')
 def logout():
@@ -817,6 +1131,7 @@ def my_complaints():
             try:
                 comp_dict = {'id': int(complaint['id']), 'text': str(complaint['text'] or ''), 'city': str(complaint['city'] or ''),
                              'issue_type': str(complaint['issue_type'] or ''),
+                             'priority': str(complaint.get('priority') or 'Medium'),
                              'status': str(complaint['status'] or 'Submitted'), 'upvotes': int(complaint['upvotes'] or 0),
                              'remarks': str(complaint['remarks'] or ''), 'username': str(complaint['username'] or ''),
                              'is_duplicate': bool(complaint['is_duplicate']),
@@ -977,11 +1292,75 @@ def raise_complaint():
         new_report_data['id'] = new_complaint_id
         detector.add_report(new_report_data)
         app.logger.info(f"New complaint #{new_complaint_id} added to the live detector.")
+    else:
+        # Send duplicate notification email
+        try:
+            send_duplicate_notification_email(user_id, new_complaint_id, original_id)
+            app.logger.info(f"Duplicate notification email sent for complaint #{new_complaint_id}")
+        except Exception as e:
+            app.logger.error(f"Failed to send duplicate notification email: {e}")
 
     if is_duplicate:
         return jsonify({'message': f'Complaint registered, but it appears to be a duplicate of report #{original_id}. Your report has been linked.'}), 200
     else:
         return jsonify({'message': 'Complaint registered successfully.'}), 200
+
+@app.route('/heatmap')
+@login_required
+def heatmap():
+    """Render the interactive heatmap page"""
+    return render_template('heatmap.html')
+
+@app.route('/api/complaints/geojson')
+@login_required
+def complaints_geojson():
+    """Return all complaints as GeoJSON for map visualization"""
+    try:
+        with sqlite3.connect(APP_DB) as conn:
+            conn.row_factory = dict_factory
+            # Get all non-duplicate complaints with location data
+            complaints = conn.execute('''
+                SELECT id, text, city, issue_type, priority, status, location_lat, location_lon, submitted_at
+                FROM complaints
+                WHERE location_lat IS NOT NULL AND location_lon IS NOT NULL
+                AND (is_duplicate = 0 OR is_duplicate IS NULL)
+                ORDER BY submitted_at DESC
+            ''').fetchall()
+            
+            # Convert to GeoJSON format
+            features = []
+            for complaint in complaints:
+                feature = {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [complaint['location_lon'], complaint['location_lat']]
+                    },
+                    "properties": {
+                        "id": complaint['id'],
+                        "text": complaint['text'],
+                        "city": complaint['city'] or 'Unknown',
+                        "issue_type": complaint['issue_type'],
+                        "priority": complaint['priority'] or 'Medium',
+                        "status": complaint['status'] or 'Submitted'
+                    }
+                }
+                features.append(feature)
+            
+            geojson = {
+                "type": "FeatureCollection",
+                "features": features
+            }
+            
+            return jsonify(geojson), 200
+    except Exception as e:
+        app.logger.error(f"Error generating GeoJSON: {e}")
+        return jsonify({'error': 'Failed to load map data'}), 500
+
+
+
+
+
 
 @app.route('/debug/reset_complaints', methods=['POST'])
 def debug_reset_complaints():
@@ -1182,6 +1561,10 @@ def submit_feedback(complaint_id):
     
     if not rating:
         return jsonify({'error': 'Rating is required'}), 400
+    
+    # Make feedback image compulsory (Issue #2)
+    if not feedback_image or feedback_image.filename == '':
+        return jsonify({'error': 'Feedback image is required'}), 400
         
     feedback_image_filename = None
     if feedback_image:
@@ -1190,6 +1573,9 @@ def submit_feedback(complaint_id):
         os.makedirs(feedback_upload_folder, exist_ok=True)
         
         filename = secure_filename(feedback_image.filename)
+        # Add timestamp to avoid filename conflicts
+        timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"{timestamp}_{filename}"
         feedback_image_path = os.path.join(feedback_upload_folder, filename)
         feedback_image.save(feedback_image_path)
         feedback_image_filename = filename # Store just the filename
@@ -1208,11 +1594,34 @@ def submit_feedback(complaint_id):
     flash('Thank you! Your feedback has been submitted successfully.', 'success')
     return jsonify({'success': True, 'message': 'Feedback submitted successfully!'})
 
+@app.route('/chat/<int:complaint_id>/mark_read', methods=['POST'])
+@login_required
+def mark_chat_read(complaint_id):
+    try:
+        user_id = session.get('user_id')
+        role = session.get('role')
+        # Determine identifier used in Firebase
+        sender_id = 'admin' if role in ['admin', 'higher_admin'] else str(user_id)
+        
+        # Update Firebase metadata
+        ref = db.reference(f'chats/{complaint_id}/metadata/{sender_id}')
+        ref.update({
+            'last_read': datetime.datetime.utcnow().isoformat() + 'Z'
+        })
+        return jsonify({'success': True})
+    except Exception as e:
+        app.logger.error(f"Error marking chat read: {e}")
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/summarize_case/<int:complaint_id>')
 @login_required
 def summarize_case(complaint_id):
     if not session.get('is_higher_admin'):
         return jsonify({'error': 'Unauthorized'}), 403
+    
+    # Check if AI client is available (Issue #8 fix)
+    if not genai_client:
+        return jsonify({'error': 'AI service is not configured on the server.'}), 503
     
     with sqlite3.connect(APP_DB) as conn:
         conn.row_factory = dict_factory
@@ -1254,31 +1663,51 @@ def summarize_case(complaint_id):
     # Build the prompt
     prompt = f"""
     You are an AI assistant for a civic issues platform. Summarize the following case for a higher authority.
-    *Case ID:* {complaint['id']}
-    *Initial Complaint:* {complaint['text']}
-    *Location:* {complaint['city']}
-    *Submitted On:* {complaint['submitted_at']}
+    **Case ID:** {complaint['id']}
+    **Initial Complaint:** {complaint['text']}
+    **Location:** {complaint['city']}
+    **Submitted On:** {complaint['submitted_at']}
     
-    *Admin/User Chat History:*
+    **Admin/User Chat History:**
     {chat_summary}
     
-    *Final Status:* {complaint['status']}
-    *Admin's Completion Report:*
+    **Final Status:** {complaint['status']}
+    **Admin's Completion Report:**
     {complaint['completion_details'] if complaint['completion_details'] else 'No completion details provided.'}
-    {'*Admin provided a completion proof image.*' if complaint.get('has_completion_image') else ''}
+    {'**Admin provided a completion proof image.**' if complaint.get('has_completion_image') else ''}
 
-    *User Feedback:*
+    **User Feedback:**
     {feedback_summary}
     ---
-    Provide a neutral, chronological summary of the case. Start with the initial report, summarize the communication, describe the resolution action taken by the admin, and conclude with the user's feedback. Highlight key events and any points of conflict.
+    Provide a neutral, chronological summary of the case. Start with the initial report, summarize the communication, describe the resolution action taken by the admin, and conclude with the user's feedback. Highlight key events and any points of conflict. Use proper markdown formatting with **bold** for section headers.
     """
     
     try:
-        response = chat_model.generate_content(prompt)
-        return jsonify({'summary': response.text})
+        # Use genai_client to generate content (Issue #8 fix)
+        # Use the specific model requested by user
+        model_name = "gemini-2.5-flash"
+        
+        # Use correct syntax for google-genai SDK
+        response = genai_client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.7,
+                max_output_tokens=3000
+            )
+        )
+        
+        if response and response.text:
+            return jsonify({'summary': response.text})
+        else:
+            return jsonify({'error': 'No summary generated by AI'}), 500
+                
     except Exception as e:
-        logger.error(f"Gemini API call failed: {e}")
-        return jsonify({'error': 'The AI service is currently unavailable or encountered an error.'}), 500
+        app.logger.error(f"AI Summarization Error: {str(e)}")
+        # Check for specific error types like quota exceeded
+        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+             return jsonify({'error': 'AI Service Quota Exceeded. Please try again later.'}), 429
+        return jsonify({'error': f'AI Service Error: {str(e)}'}), 500
 
 @app.route('/update_complaint_status/<int:complaint_id>', methods=['POST'])
 @login_required
@@ -1293,6 +1722,14 @@ def update_complaint_status(complaint_id):
     if not status:
         flash('Status is required.', 'error')
         return redirect(url_for('admin_dashboard'))
+
+    # Get user_id for the complaint before updating
+    user_id = None
+    with sqlite3.connect(APP_DB) as conn:
+        conn.row_factory = dict_factory
+        complaint = conn.execute('SELECT user_id FROM complaints WHERE id = ?', (complaint_id,)).fetchone()
+        if complaint:
+            user_id = complaint['user_id']
 
     with sqlite3.connect(APP_DB) as conn:
         cursor = conn.cursor()
@@ -1317,6 +1754,18 @@ def update_complaint_status(complaint_id):
             )
         conn.commit()
 
+    # Return response immediately for better performance (Issue #6 fix)
+    flash('Complaint status updated successfully.', 'success')
+    
+    # Send email and Firebase updates asynchronously (in background)
+    # For now, we'll keep them synchronous but optimize the logic
+    if user_id:
+        try:
+            send_status_update_email(user_id, complaint_id, status, remarks)
+            app.logger.info(f"Status update email sent for complaint #{complaint_id}")
+        except Exception as e:
+            app.logger.error(f"Failed to send status update email for complaint #{complaint_id}: {e}")
+
     # Push update to Firebase chat if it exists
     try:
         chat_ref = db.reference(f'chats/{complaint_id}/messages')
@@ -1329,7 +1778,6 @@ def update_complaint_status(complaint_id):
     except Exception as e:
         app.logger.error(f"Failed to push status update to Firebase for complaint #{complaint_id}: {e}")
 
-    flash('Complaint status updated successfully.', 'success')
     return redirect(url_for('admin_dashboard'))
 
 @app.route('/update_complaint_priority/<int:complaint_id>', methods=['POST'])
@@ -1365,7 +1813,17 @@ def delete_complaint(complaint_id):
             result = cursor.execute('SELECT id FROM complaints WHERE id = ?', (complaint_id,)).fetchone()
             if not result:
                 return jsonify({'error': 'Complaint not found.'}), 404
+            
+            # Delete related records first to avoid foreign key constraint errors (Issue #7 fix)
+            # Delete upvotes
+            cursor.execute('DELETE FROM upvotes WHERE complaint_id = ?', (complaint_id,))
+            # Delete feedback
+            cursor.execute('DELETE FROM feedback WHERE complaint_id = ?', (complaint_id,))
+            # Delete email notifications
+            cursor.execute('DELETE FROM email_notifications WHERE complaint_id = ?', (complaint_id,))
+            # Finally delete the complaint
             cursor.execute('DELETE FROM complaints WHERE id = ?', (complaint_id,))
+            
             conn.commit()
             app.logger.info(f"Admin {session.get('username')} deleted complaint #{complaint_id}.")
             flash('Complaint deleted successfully.', 'success')
@@ -1538,8 +1996,8 @@ def get_chat_messages(complaint_id):
 @app.route('/chat/ai', methods=['POST'])
 @login_required
 def ai_chat_handler():
-    if not chat_model:
-        return jsonify({'error': 'AI model is not configured on the server.'}), 503
+    if not genai_client:
+        return jsonify({'error': 'AI service is not configured on the server.'}), 503
     data = request.get_json()
     if not data or 'history' not in data or 'message' not in data:
         return jsonify({'error': 'Invalid request format.'}), 400
@@ -1592,7 +2050,8 @@ def ai_chat_handler():
             text = f"{system_instruction}\n\nUSER: {text}"
         gemini_history.append({'role': role, 'parts': [{'text': text}]})
     try:
-        chat_session = chat_model.start_chat(history=gemini_history)
+        # Use specific model for chat
+        chat_session = genai_client.chats.create(model="gemini-2.5-flash", history=gemini_history)
         response = chat_session.send_message(user_message)
         return jsonify({'response': response.text})
     except Exception as e:
@@ -1616,6 +2075,129 @@ def upload_chat_file():
         app.logger.info(f"User {session['user_id']} uploaded chat file: {filename}")
         return jsonify({'success': True, 'message': f'File "{filename}" uploaded successfully.', 'filename': filename})
     return jsonify({'error': 'File upload failed.'}), 500
+
+@app.route('/api/translate', methods=['POST'])
+@login_required
+def translate_text():
+    """Translate text from any language to English using Argos Translate (offline) with Gemini AI fallback"""
+    data = request.get_json()
+    if not data or 'text' not in data:
+        return jsonify({'error': 'Text is required'}), 400
+    
+    text = data['text'].strip()
+    if not text:
+        return jsonify({'error': 'Text cannot be empty'}), 400
+    
+    # Try Argos Translate first (offline, open-source)
+    try:
+        import argostranslate.package
+        import argostranslate.translate
+        from langdetect import detect, LangDetectException
+        
+        # Detect source language
+        try:
+            detected_lang_code = detect(text)
+        except LangDetectException:
+            detected_lang_code = 'en'  # Default to English if detection fails
+        
+        # If already in English, return as-is
+        if detected_lang_code == 'en':
+            return jsonify({
+                'translated': text,
+                'detected_language': 'en',
+                'language_name': 'English',
+                'method': 'argos_translate'
+            })
+        
+        # Get installed languages
+        installed_languages = argostranslate.translate.get_installed_languages()
+        
+        # Find source and target languages
+        from_lang = None
+        to_lang = None
+        
+        for lang in installed_languages:
+            if lang.code == detected_lang_code:
+                from_lang = lang
+            if lang.code == 'en':
+                to_lang = lang
+        
+        # If languages are available, translate
+        if from_lang and to_lang:
+            translation = from_lang.get_translation(to_lang)
+            if translation:
+                translated_text = translation.translate(text)
+                
+                app.logger.info(f"Argos Translate: {detected_lang_code} -> en")
+                
+                return jsonify({
+                    'translated': translated_text,
+                    'detected_language': detected_lang_code,
+                    'language_name': from_lang.name,
+                    'method': 'argos_translate'
+                })
+        
+        # If Argos translation not available, fall through to Gemini
+        app.logger.warning(f"Argos Translate: Language pair {detected_lang_code}->en not installed, falling back to Gemini")
+        
+    except ImportError:
+        app.logger.warning("Argos Translate not installed, falling back to Gemini AI")
+    except Exception as e:
+        app.logger.error(f"Argos Translate error: {str(e)}, falling back to Gemini AI")
+    
+    # Fallback to Gemini AI if Argos fails or language pack not installed
+    if not genai_client:
+        return jsonify({'error': 'Translation service not available. Please install Argos Translate language packs or configure Gemini AI.'}), 503
+    
+    try:
+        # Use Gemini to translate and detect language
+        prompt = f"""Translate the following text to English. If it's already in English, return it as-is.
+Also detect the source language.
+
+Text: {text}
+
+Respond in JSON format:
+{{
+    "translated": "English translation here",
+    "detected_language": "language code (e.g., 'en', 'hi', 'bn')",
+    "language_name": "Full language name (e.g., 'English', 'Hindi', 'Bengali')"
+}}"""
+        
+        response = genai_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.3,  # Lower temperature for more accurate translation
+                max_output_tokens=500
+            )
+        )
+        
+        if response and response.text:
+            # Try to parse JSON response
+            import re
+            json_match = re.search(r'\{.*\}', response.text, re.DOTALL)
+            if json_match:
+                result = json.loads(json_match.group())
+                result['method'] = 'gemini_ai_fallback'
+                app.logger.info("Translation via Gemini AI fallback")
+                return jsonify(result)
+            else:
+                # Fallback: return the text as-is
+                return jsonify({
+                    'translated': response.text.strip(),
+                    'detected_language': 'unknown',
+                    'language_name': 'Unknown',
+                    'method': 'gemini_ai_fallback'
+                })
+        else:
+            return jsonify({'error': 'No translation generated'}), 500
+            
+    except Exception as e:
+        app.logger.error(f"Gemini translation error: {str(e)}")
+        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+            return jsonify({'error': 'AI service quota exceeded'}), 429
+        return jsonify({'error': f'Translation failed: {str(e)}'}), 500
+
 
 @app.route('/leaderboard')
 @login_required
@@ -1714,6 +2296,8 @@ def get_leaderboard_data():
     except Exception as e:
         app.logger.error(f"Unexpected error in leaderboard API: {e}")
         return jsonify({'error': 'An unexpected error occurred'}), 500
+
+
 
 if __name__ == '__main__':
     app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)

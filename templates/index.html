@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <title>Pothole Detection & Complaints Portal</title>
@@ -19,6 +20,7 @@
     <!-- Link to your custom CSS (optional) -->
     <link rel="stylesheet" href="/static/style.css">
 </head>
+
 <body>
     {% if just_logged_in %}
     <div id="welcome-popup">
@@ -27,8 +29,13 @@
     </div>
     {% endif %}
 
+    {% include 'components/navbar.html' %}
     <div id="app-root"></div>
 
+    <script>
+        const emailVerified = Number("{{ session.get('email_verified', 0) | int }}");
+        const isLoggedIn = Number("{{ 1 if session.get('user_id') else 0 }}");
+    </script>
     {% raw %}
     <script type="text/babel">
         const ISSUE_TYPES = [
@@ -60,6 +67,11 @@
             const [showDropdown, setShowDropdown] = React.useState(false);
             const [filteredIssues, setFilteredIssues] = React.useState([]);
             const [issueValue, setIssueValue] = React.useState('');
+
+            // State for speech-to-text
+            const [isRecording, setIsRecording] = React.useState(false);
+            const [speechRecognition, setSpeechRecognition] = React.useState(null);
+            const [complaintText, setComplaintText] = React.useState('');
 
             // --- Effects ---
             React.useEffect(() => {
@@ -134,6 +146,139 @@
                 }
             };
 
+            // --- Speech Recognition Setup ---
+            React.useEffect(() => {
+                // Check if browser supports Web Speech API
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (SpeechRecognition) {
+                    const recognition = new SpeechRecognition();
+                    recognition.continuous = false;
+                    recognition.interimResults = true;
+                    recognition.lang = 'hi-IN'; // Use Hindi for proper Devanagari transcription (will auto-detect language)
+
+                    let finalTranscript = ''; // Store final transcript here
+
+                    recognition.onresult = async (event) => {
+                        const transcript = Array.from(event.results)
+                            .map(result => result[0].transcript)
+                            .join('');
+                        finalTranscript = transcript;
+
+                        // Update textarea with interim results
+                        setComplaintText(transcript);
+                    };
+
+                    recognition.onend = async () => {
+                        setIsRecording(false);
+
+                        // Translate if needed using captured transcript
+                        if (finalTranscript && finalTranscript.trim()) {
+                            try {
+                                const response = await fetch('/api/translate', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ text: finalTranscript })
+                                });
+
+                                if (response.ok) {
+                                    const data = await response.json();
+                                    setComplaintText(data.translated);
+
+                                    // Show notification if translated
+                                    if (data.detected_language !== 'en') {
+                                        alert(`Detected ${data.language_name || 'non-English language'}. Translated to English.`);
+                                    }
+                                }
+                            } catch (error) {
+                                console.error('Translation error:', error);
+                            }
+                        }
+                    };
+
+                    recognition.onerror = (event) => {
+                        console.error('Speech recognition error:', event.error);
+                        setIsRecording(false);
+                        if (event.error === 'not-allowed') {
+                            alert('Microphone access denied. Please allow microphone access to use speech input.');
+                        } else if (event.error === 'no-speech') {
+                            alert('No speech detected. Please try again.');
+                        }
+                    };
+
+                    setSpeechRecognition(recognition);
+                }
+            }, [complaintText]);
+
+            // Inject speech button into complaint form and sync textarea
+            React.useEffect(() => {
+                // Only run when complaint tab is active
+                if (activeTab !== 'complaint') return;
+
+                const textarea = document.getElementById('complaint-text');
+                if (textarea) {
+                    // Update textarea value when complaintText changes
+                    if (complaintText) {
+                        textarea.value = complaintText;
+                    }
+
+                    // Inject speech button if not already present
+                    if (!document.getElementById('speech-btn-complaint')) {
+                        // Wrap textarea in a container
+                        const wrapper = document.createElement('div');
+                        wrapper.className = 'speech-input-wrapper';
+                        textarea.parentNode.insertBefore(wrapper, textarea);
+                        wrapper.appendChild(textarea);
+
+                        // Create speech button
+                        const speechBtn = document.createElement('button');
+                        speechBtn.id = 'speech-btn-complaint';
+                        speechBtn.type = 'button';
+                        speechBtn.className = 'speech-btn';
+                        speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
+                        speechBtn.title = 'Click to speak (supports any language)';
+
+                        // Add click handler
+                        speechBtn.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            toggleSpeechRecognition();
+                        });
+
+                        wrapper.appendChild(speechBtn);
+                    }
+
+                    // Update button state based on recording
+                    const speechBtn = document.getElementById('speech-btn-complaint');
+                    if (speechBtn) {
+                        if (isRecording) {
+                            speechBtn.classList.add('recording');
+                            speechBtn.innerHTML = '<i class="bi bi-mic-mute-fill"></i>';
+                            speechBtn.title = 'Click to stop recording';
+                        } else {
+                            speechBtn.classList.remove('recording');
+                            speechBtn.innerHTML = '<i class="bi bi-mic-fill"></i>';
+                            speechBtn.title = 'Click to speak (supports any language)';
+                        }
+                    }
+                }
+            }, [activeTab, isRecording, complaintText]);
+
+            // Handle speech recognition toggle
+            const toggleSpeechRecognition = () => {
+                if (!speechRecognition) {
+                    alert('Speech recognition is not supported in your browser. Please use Chrome or Edge.');
+                    return;
+                }
+
+                if (isRecording) {
+                    speechRecognition.stop();
+                    setIsRecording(false);
+                } else {
+                    setComplaintText('');
+                    speechRecognition.start();
+                    setIsRecording(true);
+                }
+            };
+
             // --- Form Handlers ---
             const handlePotholeSubmit = (event) => {
                 event.preventDefault();
@@ -143,19 +288,19 @@
                 setAnnotatedImageSrc('');
                 const formData = new FormData(event.target);
                 fetch('/detect_pothole', { method: 'POST', body: formData })
-                .then(async response => {
-                    if (!response.ok) {
-                        const errorData = await response.json().catch(() => ({}));
-                        throw new Error(errorData.error || `Server error: ${response.status}`);
-                    }
-                    return response.json();
-                })
-                .then(data => {
-                    setPotholeResult(data.result);
-                    setAnnotatedImageSrc('data:image/jpeg;base64,' + data.annotated_image_b64);
-                })
-                .catch(err => setPotholeError(err.message))
-                .finally(() => setPotholeLoading(false));
+                    .then(async response => {
+                        if (!response.ok) {
+                            const errorData = await response.json().catch(() => ({}));
+                            throw new Error(errorData.error || `Server error: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        setPotholeResult(data.result);
+                        setAnnotatedImageSrc('data:image/jpeg;base64,' + data.annotated_image_b64);
+                    })
+                    .catch(err => setPotholeError(err.message))
+                    .finally(() => setPotholeLoading(false));
             };
 
             const handleVideoSubmit = (event) => {
@@ -165,27 +310,27 @@
                 setVideoError(null);
                 const formData = new FormData(event.target);
                 fetch('/detect_video', { method: 'POST', body: formData })
-                .then(async response => {
-                    if (!response.ok) {
-                        const errorData = await response.json().catch(() => ({}));
-                        throw new Error(errorData.error || `Server error: ${response.status}`);
-                    }
-                    return response.json();
-                })
-                .then(data => {
-                    console.log('Video processing response:', data); // Debug log
-                    if (data.success && data.video_url) {
-                        console.log('Setting video result with URL:', data.video_url); // Debug log
-                        setVideoResult(data);
-                    } else {
-                        throw new Error(data.error || 'Video processing did not return a valid URL.');
-                    }
-                })
-                .catch(err => {
-                    console.error('Video processing error:', err); // Debug log
-                    setVideoError(err.message);
-                })
-                .finally(() => setVideoLoading(false));
+                    .then(async response => {
+                        if (!response.ok) {
+                            const errorData = await response.json().catch(() => ({}));
+                            throw new Error(errorData.error || `Server error: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        console.log('Video processing response:', data); // Debug log
+                        if (data.success && data.video_url) {
+                            console.log('Setting video result with URL:', data.video_url); // Debug log
+                            setVideoResult(data);
+                        } else {
+                            throw new Error(data.error || 'Video processing did not return a valid URL.');
+                        }
+                    })
+                    .catch(err => {
+                        console.error('Video processing error:', err); // Debug log
+                        setVideoError(err.message);
+                    })
+                    .finally(() => setVideoLoading(false));
             };
 
             const handleComplaintSubmit = (event) => {
@@ -196,46 +341,39 @@
                 const formData = new FormData(event.target);
                 formData.set('issue_type', issueValue);
                 fetch('/raise_complaint', { method: 'POST', body: formData })
-                .then(async response => {
-                     if (!response.ok) {
-                        const errorData = await response.json().catch(() => ({}));
-                        throw new Error(errorData.error || `Server error: ${response.status}`);
-                    }
-                    return response.json();
-                })
-                .then(data => {
-                    setComplaintResult(data.message || 'Complaint submitted successfully.');
-                    event.target.reset();
-                    setIssueValue('');
-                })
-                .catch(err => setComplaintError(err.message))
-                .finally(() => setComplaintLoading(false));
+                    .then(async response => {
+                        if (!response.ok) {
+                            const errorData = await response.json().catch(() => ({}));
+                            throw new Error(errorData.error || `Server error: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        setComplaintResult(data.message || 'Complaint submitted successfully.');
+                        event.target.reset();
+                        setIssueValue('');
+                    })
+                    .catch(err => setComplaintError(err.message))
+                    .finally(() => setComplaintLoading(false));
             };
 
             return (
                 <React.Fragment>
-                    <nav className="navbar navbar-expand-lg navbar-light sticky-top" ref={navbarRef}>
-                        <div className="container">
-                            <a className="navbar-brand" href="#"><i className="bi bi-cone-striped me-2"></i>eNivaran</a>
-                            <button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"><span className="navbar-toggler-icon"></span></button>
-                            <div className="collapse navbar-collapse justify-content-end" id="navbarNav">
-                                <ul className="navbar-nav">
-                                    <li className="nav-item"><a className="nav-link active" href="#" onClick={(e) => { e.preventDefault(); scrollToSection('home'); }}>Home</a></li>
-                                    <li className="nav-item"><a className="nav-link" href="#" onClick={(e) => { e.preventDefault(); scrollToSection('features'); }}>Features</a></li>
-                                    <li className="nav-item"><a className="nav-link" href="#" onClick={(e) => { e.preventDefault(); scrollToSection('how-it-works'); }}>How It Works</a></li>
-                                    <li className="nav-item"><a className="nav-link" href="/tools"><i className="bi bi-tools me-1"></i>Tools</a></li>
-                                    <li className="nav-item"><a className="nav-link" href="/leaderboard">Leaderboard</a></li>
-                                    <li className="nav-item"><a className="nav-link" href="/my_complaints"><i className="bi bi-list-check"></i>My Complaints</a></li>
-                                    <li className="nav-item"><a className="nav-link text-danger" href="/logout"><i className="bi bi-box-arrow-right me-1"></i>Logout</a></li>
-                                </ul>
+                    {isLoggedIn === 1 && emailVerified === 0 && (
+                        <div className="container mt-3">
+                            <div className="alert alert-warning border-0 shadow-sm" role="alert">
+                                <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                                <strong>Verify your email!</strong> Please check your inbox to verify your account.
+                                <a href="/resend_verification" className="alert-link ms-2">Resend Link</a>
                             </div>
                         </div>
-                    </nav>
+                    )}
                     <section className="hero-section" id="home">
                         <div className="hero-bg"><div className="hero-bg-circle circle-1"></div><div className="hero-bg-circle circle-2"></div><div className="hero-bg-circle circle-3"></div></div>
                         <div className="container">
                             <div className="row align-items-center">
                                 <div className="col-lg-6 hero-content" data-aos="fade-right">
+
                                     <h1 className="hero-title text-white display-4 fw-bold">Smart Pothole Detection & Civic Management</h1>
                                     <p className="hero-text text-white fs-5 my-4">AI-powered road safety and civic issue reporting system that helps create safer, smarter cities through community participation and cutting-edge technology.</p>
                                     <div><button className="btn hero-cta btn-light btn-lg me-2" onClick={() => scrollToSection('tools-section')}>Get Started <i className="bi bi-arrow-right-short"></i></button><button className="btn hero-cta btn-outline-light btn-lg" onClick={() => scrollToSection('how-it-works')}>Learn More</button></div>
@@ -248,7 +386,7 @@
                         <div className="container">
                             <div className="text-center mb-5" data-aos="fade-up">
                                 <h2 className="display-5 fw-bold mb-3">Key Features</h2>
-                                <p className="lead text-muted mx-auto" style={{maxWidth: "700px"}}>Our platform combines AI technology with community engagement to create safer roads and more responsive city services.</p>
+                                <p className="lead text-muted mx-auto" style={{ maxWidth: "700px" }}>Our platform combines AI technology with community engagement to create safer roads and more responsive city services.</p>
                             </div>
                             <div className="row">
                                 <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="100"><div className="feature-card h-100"><div className="feature-icon"><i className="bi bi-camera"></i></div><h3 className="feature-title h5 fw-bold">AI Pothole Detection</h3><p className="feature-text text-muted">Advanced machine learning algorithms that can detect potholes from images with high accuracy and prioritize them based on severity.</p></div></div>
@@ -259,7 +397,7 @@
                     </section>
                     <section className="how-it-works" id="how-it-works">
                         <div className="container">
-                            <div className="text-center mb-5" data-aos="fade-up"><h2 className="display-5 fw-bold mb-3">How It Works</h2><p className="lead text-muted mx-auto" style={{maxWidth: "700px"}}>Our platform streamlines the process of detecting, reporting, and fixing road issues in just a few simple steps.</p></div>
+                            <div className="text-center mb-5" data-aos="fade-up"><h2 className="display-5 fw-bold mb-3">How It Works</h2><p className="lead text-muted mx-auto" style={{ maxWidth: "700px" }}>Our platform streamlines the process of detecting, reporting, and fixing road issues in just a few simple steps.</p></div>
                             <div className="row justify-content-center">
                                 <div className="col-lg-8">
                                     <div className="step-card" data-aos="fade-up" data-aos-delay="100"><div className="step-number">1</div><div className="step-content"><h4 className="h5 fw-bold">Take a Photo</h4><p className="text-muted mb-0">Capture an image of the pothole or road damage using your smartphone or camera.</p></div></div>
@@ -273,7 +411,7 @@
                     <section className="container my-5" id="tools-section">
                         <div className="text-center mb-5" data-aos="fade-up">
                             <h2 className="display-5 fw-bold mb-3">Our Tools</h2>
-                            <p className="lead text-muted mx-auto" style={{maxWidth: "700px"}}>Access our pothole detection algorithm and civic complaint system to help improve road conditions in your area.</p>
+                            <p className="lead text-muted mx-auto" style={{ maxWidth: "700px" }}>Access our pothole detection algorithm and civic complaint system to help improve road conditions in your area.</p>
                             <div className="content-tabs d-inline-flex mt-4">
                                 <div className={`content-tab ${activeTab === 'detection' ? 'active' : ''}`} onClick={() => setActiveTab('detection')}><i className="bi bi-search me-2"></i>Image Analysis</div>
                                 <div className={`content-tab ${activeTab === 'video' ? 'active' : ''}`} onClick={() => setActiveTab('video')}><i className="bi bi-film me-2"></i>Video Analysis</div>
@@ -282,7 +420,7 @@
                         </div>
                         {activeTab === 'detection' && (
                             <div className="row mb-5 justify-content-center" data-aos="fade-up" key="detection-form">
-                                <div className="col-lg-10 col-xl-8 mx-auto"><div className="card shadow-sm"><div className="card-body p-4 p-md-5"><h3 className="card-title mb-4"><i className="bi bi-camera-fill me-2"></i>Pothole Image Analysis</h3><form id="pothole-form" encType="multipart/form-data" autoComplete="off" onSubmit={handlePotholeSubmit}><div className="mb-3"><label htmlFor="image" className="form-label fw-bold">Upload Road Image</label><input className="form-control form-control-lg" type="file" id="image" name="image" accept="image/*" required /><div className="form-text">Supported formats: JPG, PNG, etc.</div></div><button type="submit" className="btn btn-primary btn-lg w-100" disabled={potholeLoading}>{potholeLoading ? (<><span className="spinner-border spinner-border-sm me-2"></span>Detecting...</>) : (<><i className="bi bi-search me-2"></i>Check for Potholes</>)}</button></form>{potholeResult && !potholeLoading && (<div id="result-section" className="mt-4"><hr/><h5>Detection Result</h5><pre id="result-json" className="bg-light p-3 rounded small">{JSON.stringify(potholeResult, null, 2)}</pre><h6 className="mt-3">Annotated Image</h6><img id="annotated-image" src={annotatedImageSrc} alt="Annotated Result" className="img-fluid border rounded shadow-sm" /></div>)}{potholeError && !potholeLoading && (<div id="error-section" className="alert alert-danger mt-4"><i className="bi bi-exclamation-triangle-fill me-2"></i>{potholeError}</div>)}</div></div></div>
+                                <div className="col-lg-10 col-xl-8 mx-auto"><div className="card shadow-sm"><div className="card-body p-4 p-md-5"><h3 className="card-title mb-4"><i className="bi bi-camera-fill me-2"></i>Pothole Image Analysis</h3><form id="pothole-form" encType="multipart/form-data" autoComplete="off" onSubmit={handlePotholeSubmit}><div className="mb-3"><label htmlFor="image" className="form-label fw-bold">Upload Road Image</label><input className="form-control form-control-lg" type="file" id="image" name="image" accept="image/*" required /><div className="form-text">Supported formats: JPG, PNG, etc.</div></div><button type="submit" className="btn btn-primary btn-lg w-100" disabled={potholeLoading}>{potholeLoading ? (<><span className="spinner-border spinner-border-sm me-2"></span>Detecting...</>) : (<><i className="bi bi-search me-2"></i>Check for Potholes</>)}</button></form>{potholeResult && !potholeLoading && (<div id="result-section" className="mt-4"><hr /><h5>Detection Result</h5><pre id="result-json" className="bg-light p-3 rounded small">{JSON.stringify(potholeResult, null, 2)}</pre><h6 className="mt-3">Annotated Image</h6><img id="annotated-image" src={annotatedImageSrc} alt="Annotated Result" className="img-fluid border rounded shadow-sm" /></div>)}{potholeError && !potholeLoading && (<div id="error-section" className="alert alert-danger mt-4"><i className="bi bi-exclamation-triangle-fill me-2"></i>{potholeError}</div>)}</div></div></div>
                             </div>
                         )}
                         {activeTab === 'video' && (
@@ -304,7 +442,7 @@
                                             {videoLoading && (<div className="mt-4 text-center"><div className="spinner-border text-primary"></div><p className="mt-2">Processing video...</p></div>)}
                                             {videoResult && (
                                                 <div className="mt-4">
-                                                    <hr/>
+                                                    <hr />
                                                     <h5>Analysis Complete</h5>
                                                     {videoResult.total_detections === 0 && (
                                                         <div className="alert alert-info mt-3">
@@ -313,7 +451,7 @@
                                                         </div>
                                                     )}
                                                     <h6 className="mt-3">Processed Video</h6>
-                                                    <video src={videoResult.video_url} controls className="img-fluid border rounded shadow-sm" style={{width: '100%'}}></video>
+                                                    <video src={videoResult.video_url} controls className="img-fluid border rounded shadow-sm" style={{ width: '100%' }}></video>
                                                     <a href={videoResult.video_url} className="btn btn-secondary mt-2" download><i className="bi bi-download me-2"></i>Download</a>
                                                 </div>
                                             )}
@@ -325,16 +463,16 @@
                         )}
                         {activeTab === 'complaint' && (
                             <div className="row mb-5 justify-content-center" data-aos="fade-up" key="complaint-form">
-                                <div className="col-lg-10 col-xl-8 mx-auto"><div className="card shadow-sm"><div className="card-body p-4 p-md-5"><h3 className="card-title mb-4"><i className="bi bi-flag-fill me-2"></i>Raise Civic Complaint</h3><form id="complaint-form" encType="multipart/form-data" autoComplete="off" onSubmit={handleComplaintSubmit}><div className="mb-3"><label htmlFor="issue-type" className="form-label fw-bold">Issue Type</label><div className="autocomplete-container"><input className="form-control" type="text" id="issue-input" name="issue_type" placeholder="Type or select an issue..." onChange={handleIssueInput} onKeyDown={handleKeyDown} value={issueValue} autoComplete="off" required />{showDropdown && (<div className="autocomplete-items show">{filteredIssues.map((issue, index) => (<div key={issue} className={index === currentFocus ? 'autocomplete-active' : ''} onClick={() => handleIssueSelect(issue)}>{issue}</div>))}</div>)}</div></div><div className="mb-3"><label htmlFor="complaint-text" className="form-label fw-bold">Complaint Description</label><textarea className="form-control" id="complaint-text" name="text" rows="3" required placeholder="Describe the issue clearly..."></textarea></div><div className="row g-3 mb-3"><div className="col-md-6"><label htmlFor="street" className="form-label fw-bold">Street Name</label><input className="form-control" type="text" id="street" name="street" required /></div><div className="col-md-6"><label htmlFor="city" className="form-label fw-bold">City Name</label><input className="form-control" type="text" id="city" name="city" required /></div><div className="col-md-6"><label htmlFor="state" className="form-label fw-bold">State</label><input className="form-control" type="text" id="state" name="state" required /></div><div className="col-md-6"><label htmlFor="zipcode" className="form-label fw-bold">Zip Code</label><input className="form-control" type="text" id="zipcode" name="zipcode" required /></div></div><div className="mb-4"><label htmlFor="complaint-image" className="form-label fw-bold">Upload Evidence (Image or Video)</label><input className="form-control" type="file" id="complaint-image" name="image" accept="image/*,video/*" required /><div className="form-text">Upload a clear image or a short video of the issue.</div></div><button type="submit" className="btn btn-success btn-lg w-100" disabled={complaintLoading}>{complaintLoading ? (<><span className="spinner-border spinner-border-sm me-2"></span>Submitting...</>) : (<><i className="bi bi-send-fill me-2"></i>Submit Complaint</>)}</button></form>{complaintResult && !complaintLoading && (<div id="complaint-result-section" className="mt-4"><hr/><div className="alert alert-success d-flex align-items-center"><i className="bi bi-check-circle-fill me-2"></i><div id="complaint-result-message">{complaintResult}</div></div></div>)}{complaintError && !complaintLoading && (<div id="complaint-error-section" className="alert alert-danger mt-4"><i className="bi bi-exclamation-triangle-fill me-2"></i>{complaintError}</div>)}</div></div></div>
+                                <div className="col-lg-10 col-xl-8 mx-auto"><div className="card shadow-sm"><div className="card-body p-4 p-md-5"><h3 className="card-title mb-4"><i className="bi bi-flag-fill me-2"></i>Raise Civic Complaint</h3><form id="complaint-form" encType="multipart/form-data" autoComplete="off" onSubmit={handleComplaintSubmit}><div className="mb-3"><label htmlFor="issue-type" className="form-label fw-bold">Issue Type</label><div className="autocomplete-container"><input className="form-control" type="text" id="issue-input" name="issue_type" placeholder="Type or select an issue..." onChange={handleIssueInput} onKeyDown={handleKeyDown} value={issueValue} autoComplete="off" required />{showDropdown && (<div className="autocomplete-items show">{filteredIssues.map((issue, index) => (<div key={issue} className={index === currentFocus ? 'autocomplete-active' : ''} onClick={() => handleIssueSelect(issue)}>{issue}</div>))}</div>)}</div></div><div className="mb-3"><label htmlFor="complaint-text" className="form-label fw-bold">Complaint Description</label><textarea className="form-control" id="complaint-text" name="text" rows="3" required placeholder="Describe the issue clearly..."></textarea></div><div className="row g-3 mb-3"><div className="col-md-6"><label htmlFor="street" className="form-label fw-bold">Street Name</label><input className="form-control" type="text" id="street" name="street" required /></div><div className="col-md-6"><label htmlFor="city" className="form-label fw-bold">City Name</label><input className="form-control" type="text" id="city" name="city" required /></div><div className="col-md-6"><label htmlFor="state" className="form-label fw-bold">State</label><input className="form-control" type="text" id="state" name="state" required /></div><div className="col-md-6"><label htmlFor="zipcode" className="form-label fw-bold">Zip Code</label><input className="form-control" type="text" id="zipcode" name="zipcode" required /></div></div><div className="mb-4"><label htmlFor="complaint-image" className="form-label fw-bold">Upload Evidence (Image or Video)</label><input className="form-control" type="file" id="complaint-image" name="image" accept="image/*,video/*" required /><div className="form-text">Upload a clear image or a short video of the issue.</div></div><button type="submit" className="btn btn-success btn-lg w-100" disabled={complaintLoading}>{complaintLoading ? (<><span className="spinner-border spinner-border-sm me-2"></span>Submitting...</>) : (<><i className="bi bi-send-fill me-2"></i>Submit Complaint</>)}</button></form>{complaintResult && !complaintLoading && (<div id="complaint-result-section" className="mt-4"><hr /><div className="alert alert-success d-flex align-items-center"><i className="bi bi-check-circle-fill me-2"></i><div id="complaint-result-message">{complaintResult}</div></div></div>)}{complaintError && !complaintLoading && (<div id="complaint-error-section" className="alert alert-danger mt-4"><i className="bi bi-exclamation-triangle-fill me-2"></i>{complaintError}</div>)}</div></div></div>
                             </div>
                         )}
                     </section>
                     <section className="container mb-5 py-5 bg-light rounded" data-aos="fade-up">
-                        <div className="text-center mb-5"><h2 className="display-5 fw-bold mb-3">What Users Say</h2><p className="lead text-muted mx-auto" style={{maxWidth: "700px"}}>Hear from citizens and municipal workers who use our platform to improve their communities.</p></div>
+                        <div className="text-center mb-5"><h2 className="display-5 fw-bold mb-3">What Users Say</h2><p className="lead text-muted mx-auto" style={{ maxWidth: "700px" }}>Hear from citizens and municipal workers who use our platform to improve their communities.</p></div>
                         <div className="row">
-                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="100"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i></div><p className="card-text text-muted fst-italic">"As a city maintenance worker, this platform has revolutionized how we prioritize road repairs. The AI detection is surprisingly accurate!"</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center me-3" style={{width: "50px", height: "50px", fontSize: "1.5rem"}}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Robert Chen</h6><small className="text-muted">City Maintenance Dept.</small></div></div></div></div></div>
-                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="200"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i></div><p className="card-text text-muted fst-italic">"I reported a pothole near my home and it was fixed within a week! The process was simple and straightforward. Great civic tool!"</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-success text-white d-flex align-items-center justify-content-center me-3" style={{width: "50px", height: "50px", fontSize: "1.5rem"}}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Sarah Johnson</h6><small className="text-muted">Community Member</small></div></div></div></div></div>
-                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="300"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-half text-warning"></i></div><p className="card-text text-muted fst-italic">"As a transportation planner, the data analytics this platform provides helps us make informed decisions about infrastructure improvements."</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-info text-white d-flex align-items-center justify-content-center me-3" style={{width: "50px", height: "50px", fontSize: "1.5rem"}}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Michael Torres</h6><small className="text-muted">City Planner</small></div></div></div></div></div>
+                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="100"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i></div><p className="card-text text-muted fst-italic">"As a city maintenance worker, this platform has revolutionized how we prioritize road repairs. The AI detection is surprisingly accurate!"</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center me-3" style={{ width: "50px", height: "50px", fontSize: "1.5rem" }}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Robert Chen</h6><small className="text-muted">City Maintenance Dept.</small></div></div></div></div></div>
+                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="200"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i></div><p className="card-text text-muted fst-italic">"I reported a pothole near my home and it was fixed within a week! The process was simple and straightforward. Great civic tool!"</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-success text-white d-flex align-items-center justify-content-center me-3" style={{ width: "50px", height: "50px", fontSize: "1.5rem" }}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Sarah Johnson</h6><small className="text-muted">Community Member</small></div></div></div></div></div>
+                            <div className="col-md-4 mb-4" data-aos="fade-up" data-aos-delay="300"><div className="card h-100 shadow-sm border-0"><div className="card-body d-flex flex-column"><div className="mb-3"><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-fill text-warning"></i><i className="bi bi-star-half text-warning"></i></div><p className="card-text text-muted fst-italic">"As a transportation planner, the data analytics this platform provides helps us make informed decisions about infrastructure improvements."</p><div className="d-flex align-items-center mt-auto pt-3"><div className="rounded-circle bg-info text-white d-flex align-items-center justify-content-center me-3" style={{ width: "50px", height: "50px", fontSize: "1.5rem" }}><i className="bi bi-person-fill"></i></div><div><h6 className="mb-0 fw-bold">Michael Torres</h6><small className="text-muted">City Planner</small></div></div></div></div></div>
                         </div>
                     </section>
                     <footer>
@@ -359,11 +497,16 @@
 
     <div class="chatbot-fab" id="chatbot-fab"><i class="bi bi-robot"></i></div>
     <div class="chatbot-popup" id="chatbot-popup">
-        <div class="chatbot-header"><span>eNivaran J.A.R.V.I.S</span><div class="actions"><button id="chatbot-new-chat" title="New Chat"><i class="bi bi-plus-square"></i></button><button id="chatbot-close" title="Close"><i class="bi bi-x-lg"></i></button></div></div>
+        <div class="chatbot-header"><span>eNivaran J.A.R.V.I.S</span>
+            <div class="actions"><button id="chatbot-new-chat" title="New Chat"><i
+                        class="bi bi-plus-square"></i></button><button id="chatbot-close" title="Close"><i
+                        class="bi bi-x-lg"></i></button></div>
+        </div>
         <div class="chatbot-messages" id="chatbot-messages"></div>
         <div class="chatbot-input">
             <input type="file" id="chatbot-file-input" style="display: none;" accept="image/*,application/pdf">
-            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i class="bi bi-paperclip"></i></button>
+            <button class="upload-btn" id="chatbot-upload-btn" title="Upload File"><i
+                    class="bi bi-paperclip"></i></button>
             <input type="text" id="chatbot-input-field" placeholder="Ask a question..." autocomplete="off">
             <button class="send-btn" id="chatbot-send-btn"><i class="bi bi-send"></i></button>
         </div>
@@ -523,7 +666,7 @@
 
     <script>
         // Auto-hide welcome popup after 2 seconds
-        setTimeout(function() {
+        setTimeout(function () {
             const popup = document.getElementById('welcome-popup');
             if (popup) {
                 popup.style.display = 'none';
@@ -531,4 +674,5 @@
         }, 2000);
     </script>
 </body>
+
 </html>

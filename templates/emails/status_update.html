@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: #f9f9f9;
+            border-radius: 8px;
+            padding: 30px;
+            border: 1px solid #ddd;
+        }
+
+        .header {
+            background-color: #2196F3;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px 8px 0 0;
+            margin: -30px -30px 20px -30px;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+
+        .status-submitted {
+            background-color: #FFC107;
+            color: #000;
+        }
+
+        .status-in-progress {
+            background-color: #2196F3;
+            color: white;
+        }
+
+        .status-resolved {
+            background-color: #4CAF50;
+            color: white;
+        }
+
+        .status-rejected {
+            background-color: #f44336;
+            color: white;
+        }
+
+        .complaint-details {
+            background-color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #2196F3;
+        }
+
+        .button {
+            display: inline-block;
+            padding: 12px 30px;
+            background-color: #2196F3;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+
+        .button:hover {
+            background-color: #0b7dda;
+        }
+
+        .footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            font-size: 12px;
+            color: #666;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Complaint Status Update</h1>
+        </div>
+
+        <p>Hello {{ username }},</p>
+
+        <p>Your complaint status has been updated:</p>
+
+        <div class="complaint-details">
+            <p><strong>Complaint ID:</strong> #{{ complaint_id }}</p>
+            <p><strong>Issue Type:</strong> {{ issue_type }}</p>
+            <p><strong>Location:</strong> {{ location }}</p>
+            <p><strong>New Status:</strong> <span class="status-badge status-{{ status|lower|replace(' ', '-') }}">{{
+                    status }}</span></p>
+            {% if remarks %}
+            <p><strong>Admin Remarks:</strong> {{ remarks }}</p>
+            {% endif %}
+        </div>
+
+        <p style="text-align: center;">
+            <a href="{{ complaint_url }}" class="button">View Complaint Details</a>
+        </p>
+
+        <p>Thank you for using eNivaran to make your community better!</p>
+
+        <div class="footer">
+            <p>This is an automated message from eNivaran. Please do not reply to this email.</p>
+            <p>&copy; 2026 eNivaran - Civic Issue Management Platform</p>
+        </div>
+    </div>
+</body>
+
+</html>
