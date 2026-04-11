@@ -106,7 +106,7 @@ eNivaran is an ML-powered road safety and civic issue reporting system designed 
   - **Argos Translate:** Offline, privacy-first translation for multi-lingual support.
   - **Gemini AI Fallback:** Ensuring reliability when offline models are unavailable.
 * **Computer Vision (Pothole Detection):**
-  - **YOLOv8 (Ultralytics):** State-of-the-art object detection.
+  - **YOLOv11 (Ultralytics):** State-of-the-art object detection.
   - **ONNX Runtime:** Optimized model inference (`pothole_detector_v1.onnx`).
   - **OpenCV & Pillow:** Image preprocessing and annotation.
 * **Duplicate Detection Engine:**
